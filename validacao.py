@@ -4,6 +4,7 @@ A conversão de texto e o contexto da mensagem (linha ou formulário) ficam com
 quem recebe a entrada. Aqui validamos os valores já convertidos.
 """
 import re
+from itertools import pairwise
 
 
 def validar_inteiro(valor, nome, minimo):
@@ -24,3 +25,15 @@ def validar_algoritmo(valor):
     if not isinstance(valor, str) or valor.upper() not in ('RM', 'EDF'):
         raise ValueError('algoritmo deve ser RM ou EDF.')
     return valor.upper()
+
+
+def validar_intervalos_esporadicos(instantes, minimo):
+    """Valida pares consecutivos sem alterar a sequência informada."""
+    for anterior, atual in pairwise(instantes):
+        intervalo = atual - anterior
+        if intervalo < minimo:
+            motivo = 'fora de ordem' if intervalo < 0 else f'abaixo do intervalo mínimo de {minimo}'
+            raise ValueError(
+                f'par {anterior},{atual} {motivo}; corrija o par garantindo '
+                f'uma diferença de pelo menos {minimo}, como em 0,{minimo}.'
+            )

@@ -32,6 +32,8 @@ class TCB:
         self.duracao = duracao
         self.periodo = periodo
         self.prazo = prazo
+        # Agenda relativa do Projeto B; não contém ocorrências do motor.
+        self.instantes_relativos: list[int] = []
 
     #atributos dinâmicos (alteram a cada tick durante a simulação):
         self.estado_tarefa = EstadoTarefa.AGUARDANDO #AGUARDANDO, PRONTA, EXECUTANDO, SUSPENSA, FINALIZADA

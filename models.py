@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum, auto
 
 
@@ -36,6 +36,14 @@ class Atendimento:
     id_servidor: int | str | None = None
     executado: int = 0
     id_cpu: int | None = None
+
+
+@dataclass
+class OrcamentoServidor:
+    """Saldo compartilhado entre CPUs e evolução de um único servidor no histórico."""
+    saldo: int = 0
+    reposicoes: dict[int, int] = field(default_factory=dict)
+    executou: bool = False  # Algum pedido usou o servidor no intervalo anterior.
 
 #Definições das classes representando dados a serem usados na simulação (TCB, CPU, Estado/Snapshot)
 
@@ -93,6 +101,7 @@ class EstadoSimulacao:
         self.atendimentos_b: dict[Requisicao, Atendimento] = {}
         self.prazos_perdidos_b: set[Requisicao] = set()
         self.conclusoes_b: dict[int | str, int] = {}
+        self.orcamentos_b: dict[int | str, OrcamentoServidor] = {}
 
         
 

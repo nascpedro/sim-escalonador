@@ -1,11 +1,13 @@
 """Ciclo das requisições do Projeto B; o estado mutável reside no snapshot."""
-from collections import deque
+from collections import Counter, deque
 import random
 
 from chegadas_b import registrar_chegadas_b
 from models import Atendimento
-from scheduler import chave_prioridade
-from servidores import selecionar_bs, tipo_servidor
+from scheduler import chave_prioridade, escalonar
+from servidores import (
+    candidata_periodica, fechar_orcamentos, preparar_orcamento, selecionar_bs, tipo_servidor,
+)
 from validacao import validar_inteiro
 
 
@@ -14,21 +16,23 @@ def eh_periodica(tarefa):
 
 
 def validar_configuracao(estado):
-    tem_bs = False
+    servidores = set()
     for tarefa in estado.tarefas:
-        tipo = tipo_servidor(tarefa.id)
-        if tipo and tipo != 'bs':
-            raise ValueError(f'Servidor {tarefa.id!r} não está disponível na etapa 02a.')
-        if tipo == 'bs':
-            if tarefa.periodo <= 0:
+        if tipo_servidor(tarefa.id):
+            if tarefa.id in servidores:
+                raise ValueError(f'ID de servidor duplicado: {tarefa.id!r}.')
+            if type(tarefa.periodo) is not int or tarefa.periodo <= 0:
                 raise ValueError(f'Servidor {tarefa.id!r} deve ter período positivo.')
-            tem_bs = True
+            validar_inteiro(tarefa.ingresso, f'ingresso do servidor {tarefa.id!r}', 0)
+            validar_inteiro(tarefa.duracao, f'duração do servidor {tarefa.id!r}', 1)
+            validar_inteiro(tarefa.prazo, f'prazo do servidor {tarefa.id!r}', 1)
+            servidores.add(tarefa.id)
     for tarefa in estado.tarefas:
         if tarefa.periodo <= 0:
             validar_inteiro(tarefa.duracao, f'duração da tarefa {tarefa.id!r}', 1)
             validar_inteiro(tarefa.prazo, f'prazo da tarefa {tarefa.id!r}', int(tarefa.periodo < 0))
         if tarefa.periodo < 0:
-            if not tem_bs:
+            if not servidores:
                 raise ValueError(f'Tarefa esporádica {tarefa.id!r} sem servidor: não há atendimento direto.')
             if not tarefa.instantes_relativos:
                 raise ValueError(f'Tarefa esporádica {tarefa.id!r} exige lista de ativações.')
@@ -136,17 +140,65 @@ def _chave_edf_pedido(pedido, tarefa, atendimentos):
 
 
 def despachar(estado, periodicas, sorteios):
-    servidores = [t for t in estado.tarefas if tipo_servidor(t.id) == 'bs']
-    if servidores:
-        escolhidas = periodicas[:len(estado.cpus)]
-        ativos = [t.id for t in servidores if t.ingresso <= estado.tick]
-        atribuicoes = selecionar_bs(ativos, _fila_ordenada(estado, considerar_prazo=True),
-                                   estado.atendimentos_b, len(estado.cpus) - len(escolhidas))
+    if any(tipo_servidor(t.id) for t in estado.tarefas):
+        escolhidas, atribuicoes = _selecionar_com_servidores(estado, periodicas, sorteios)
     else:
-        escolhidas, requisicoes = _selecionar_direto(estado, periodicas, sorteios)
+        ordenadas = escalonar(periodicas, estado.algoritmo, sorteios)
+        escolhidas, requisicoes = _selecionar_direto(estado, ordenadas, sorteios)
         atribuicoes = [(r, None) for r in requisicoes]
+    # Mantém o arranjo de CPUs do motor A; a prioridade já decidiu quem ganhou vaga.
     _alocar(estado, estado.cpus[len(escolhidas):], atribuicoes)
     return escolhidas
+
+
+def _selecionar_com_servidores(estado, periodicas, sorteios):
+    """Disputa CPU por prioridade periódica; a prioridade do pedido vale só dentro do servidor."""
+    fila = _fila_ordenada(estado, considerar_prazo=True)
+    donos = {r: a.id_servidor for r, a in estado.atendimentos_b.items()}
+    com_reserva = set(donos.values())
+    candidatas = list(periodicas)
+    com_orcamento = {}
+    ids_bs = []
+    for servidor in estado.tarefas:
+        tipo = tipo_servidor(servidor.id)
+        if tipo is None or servidor.ingresso > estado.tick:
+            continue
+        if tipo == 'bs':
+            ids_bs.append(servidor.id)
+            continue
+        janela = preparar_orcamento(estado, servidor, tipo)
+        orcamento = estado.orcamentos_b[servidor.id]
+        if orcamento.saldo and (estado.fila_requisicoes or servidor.id in com_reserva):
+            candidatas.append(candidata_periodica(servidor, orcamento, janela))
+            com_orcamento[servidor.id] = orcamento.saldo
+
+    vagas = len(estado.cpus)
+    escolhidas = []
+    atribuicoes = []
+    selecionadas = set()
+    for candidata in escalonar(candidatas, estado.algoritmo, sorteios):
+        if not vagas:
+            break
+        limite = com_orcamento.get(candidata.id)
+        if limite is None:
+            escolhidas.append(candidata)
+            vagas -= 1
+            continue
+        # Cada CPU selecionada promete uma unidade do saldo e um pedido distinto.
+        limite = min(limite, vagas)
+        for pedido in fila:
+            if pedido in selecionadas or (pedido in donos and donos[pedido] != candidata.id):
+                continue
+            atribuicoes.append((pedido, candidata.id))
+            selecionadas.add(pedido)
+            vagas -= 1
+            limite -= 1
+            if not limite:
+                break
+
+    fila_bs = [r for r in fila if r not in selecionadas and (r not in donos or donos[r] in ids_bs)]
+    atribuicoes.extend(selecionar_bs(ids_bs, fila_bs, estado.atendimentos_b, vagas))
+    return escolhidas, atribuicoes
 
 
 def _alocar(estado, cpus_livres, atribuicoes):
@@ -172,12 +224,14 @@ def _alocar(estado, cpus_livres, atribuicoes):
 
 def executar(estado):
     tarefas = {t.id: t for t in estado.tarefas}
+    consumos = Counter()
     for cpu in estado.cpus:
         requisicao = cpu.id_requisicao_alocada
         if requisicao is None:
             continue
         atendimento = estado.atendimentos_b[requisicao]
         atendimento.executado += 1
+        consumos[atendimento.id_servidor] += 1
         evento = _evento('execucao', estado.tick, requisicao, atendimento)
         estado.eventos.append(dict(evento, id_cpu=cpu.id_cpu))
         id_tarefa = requisicao.id_tarefa
@@ -188,6 +242,9 @@ def executar(estado):
             estado.prazos_perdidos_b.discard(requisicao)
             del estado.atendimentos_b[requisicao]
             cpu.id_requisicao_alocada = None
+    if estado.orcamentos_b:
+        servidores = [tarefas[id_] for id_ in estado.orcamentos_b]
+        fechar_orcamentos(estado, servidores, consumos)
 
 
 def verificar_prazos(estado):

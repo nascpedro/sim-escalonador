@@ -186,7 +186,7 @@ class Simulacao:
 
     def _validar_intervencao_b(self, tarefa):
         if self.projeto_b and not motor_b.eh_periodica(tarefa):
-            raise ValueError('Editar ou remover servidores ou tarefas não periódicas não é suportado na etapa 02a.')
+            raise ValueError('Editar ou remover servidores ou tarefas não periódicas não é suportado na etapa 02b.')
 
     def _indice_tarefa(self, id_tarefa):
         for indice, tarefa in enumerate(self.estado_atual.tarefas):
@@ -269,11 +269,14 @@ class Simulacao:
         return escolhida
 
     def _aplicar_edicao_tarefa(self, indice, nova, cpu):
-        """Todas as verificações terminaram; agora pode alterar o snapshot selecionado."""
-        estado = self.estado_atual
+        """Aplica a edição numa cópia, sem alterar o snapshot de origem."""
+        estado = copy.deepcopy(self.estado_atual)
         self._liberar_cpu(estado, nova.id)
         if cpu is not None:
-            cpu.id_tarefa_alocada = nova.id
+            for destino in estado.cpus:
+                if destino.id_cpu == cpu.id_cpu:
+                    destino.id_tarefa_alocada = nova.id
+                    break
         estado.tarefas[indice] = nova
         self._substituir_estado_atual(estado)
 
@@ -334,14 +337,18 @@ class Simulacao:
                       if t.estado_tarefa in (EstadoTarefa.PRONTA, EstadoTarefa.EXECUTANDO)]
         sorteios = []
         # Consultar a política antes de apagar quem estava executando (desempate).
-        ordenadas = escalonar(candidatas, estado.algoritmo, sorteios)
         if self.projeto_b:
-            ordenadas = motor_b.despachar(estado, ordenadas, sorteios)
+            ordenadas = motor_b.despachar(estado, candidatas, sorteios)
+        else:
+            ordenadas = escalonar(candidatas, estado.algoritmo, sorteios)
         ids_selecionadas = [t.id for t in ordenadas[:len(estado.cpus)]]
         self._registrar_preempcoes(estado, candidatas, ids_selecionadas)
         if self.projeto_b:
-            ids_selecionadas.extend(cpu.id_requisicao_alocada.id_tarefa for cpu in estado.cpus
-                                    if cpu.id_requisicao_alocada is not None)
+            for cpu in estado.cpus:
+                requisicao = cpu.id_requisicao_alocada
+                if requisicao is not None:
+                    servidor = estado.atendimentos_b[requisicao].id_servidor
+                    ids_selecionadas.append(requisicao.id_tarefa if servidor is None else servidor)
         self._registrar_sorteios(estado, sorteios, ids_selecionadas)
         self._alocar_cpus(estado, ordenadas)
 

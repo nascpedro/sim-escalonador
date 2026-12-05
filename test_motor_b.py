@@ -299,9 +299,7 @@ class TestBackgroundServer(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, 'tarefa p suspensa'):
             sim.executar_completa()
 
-    def test_tipos_adiados_e_id_reservado_em_registro_nao_periodico(self):
-        for id_ in ('ps01', 'ds02', 'ss03'):
-            with self.subTest(id_=id_), self.assertRaisesRegex(ValueError, f'{id_}.*não.*02a'):
-                simular(tarefa(id_, 0, 1, 3, 3))
-        with self.assertRaisesRegex(ValueError, 'bs01.*período positivo'):
-            simular(tarefa('bs01', 0, 1, 0, 0))
+    def test_id_reservado_em_registro_nao_periodico(self):
+        for id_ in ('bs01', 'ps01', 'ds02', 'ss03'):
+            with self.subTest(id_=id_), self.assertRaisesRegex(ValueError, f'{id_}.*período positivo'):
+                simular(tarefa(id_, 0, 1, 0, 0))

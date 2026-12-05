@@ -2,6 +2,7 @@
 
 from models import Cpu, EstadoSimulacao, TCB, normalizar_id
 import padroes
+from servidores import tipo_servidor
 from validacao import normalizar_cor, validar_algoritmo, validar_inteiro, validar_intervalos_esporadicos
 
 
@@ -113,6 +114,8 @@ def _ler_tarefa(campos, linha, ids_existentes, *, projeto_b):
     ingresso = _inteiro(ingresso, "ingresso", 0, linha)
     duracao = _inteiro(duracao, "duracao", 1, linha)
     periodo = _inteiro(periodo, "periodo", None if projeto_b else 0, linha)
+    if projeto_b and tipo_servidor(identificador) and periodo <= 0:
+        raise ValueError(f"Linha {linha}: servidor {identificador!r} deve ter período positivo.")
     # Prazo zero é aceito para aperiódicas, inclusive quando ignoradas no Projeto A.
     prazo = _inteiro(prazo, "prazo", 0 if periodo == 0 else 1, linha)
     tarefa = TCB(identificador, cor, ingresso, duracao, periodo, prazo)

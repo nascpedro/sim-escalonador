@@ -20,6 +20,14 @@ class Ocorrencia:
     prazo_absoluto: int
     perdeu_prazo: bool = False
 
+
+@dataclass(frozen=True)
+class Requisicao:
+    """Chegada do Projeto B identificada pela tarefa e pelo tick de ativação."""
+    id_tarefa: int | str
+    ativacao: int
+    prazo_absoluto: int | None
+
 #Definições das classes representando dados a serem usados na simulação (TCB, CPU, Estado/Snapshot)
 
 #Task Control Block (TCB) - Estrutura de dados que representa uma tarefa
@@ -70,6 +78,8 @@ class EstadoSimulacao:
         self.algoritmo = None  # preenchido por Simulacao; acompanha o histórico
         # Eventos do intervalo que produziu este estado; os anteriores ficam no histórico.
         self.eventos = []
+        self.fila_requisicoes: list[Requisicao] = []
+        self.tick_ultimas_chegadas_b: int | None = None
 
         
 

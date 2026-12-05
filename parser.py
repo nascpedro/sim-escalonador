@@ -16,7 +16,7 @@ def carregar_configuracao(caminho):
 
 
 def carregar_configuracao_b(caminho):
-    """Lê também tarefas aperiódicas e esporádicas, sem executá-las no motor."""
+    """Lê também tarefas aperiódicas e esporádicas; o modo B do motor é opt-in."""
     return _carregar_configuracao(caminho, projeto_b=True)
 
 

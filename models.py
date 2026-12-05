@@ -28,6 +28,15 @@ class Requisicao:
     ativacao: int
     prazo_absoluto: int | None
 
+
+@dataclass
+class Atendimento:
+    """Progresso de uma requisição retirada da fila, inclusive se preemptada."""
+    requisicao: Requisicao
+    id_servidor: int | str | None = None
+    executado: int = 0
+    id_cpu: int | None = None
+
 #Definições das classes representando dados a serem usados na simulação (TCB, CPU, Estado/Snapshot)
 
 #Task Control Block (TCB) - Estrutura de dados que representa uma tarefa
@@ -68,6 +77,7 @@ class Cpu:
         self.id_cpu = id_cpu
         self.id_tarefa_alocada = None #recebe o id da tarefa alocada 
         self.tempo_desligada = 0
+        self.id_requisicao_alocada: Requisicao | None = None
 
 class EstadoSimulacao:
     def __init__(self, tick:int, tarefas:list, cpus: list, quantum: int):
@@ -80,6 +90,9 @@ class EstadoSimulacao:
         self.eventos = []
         self.fila_requisicoes: list[Requisicao] = []
         self.tick_ultimas_chegadas_b: int | None = None
+        self.atendimentos_b: dict[Requisicao, Atendimento] = {}
+        self.prazos_perdidos_b: set[Requisicao] = set()
+        self.conclusoes_b: dict[int | str, int] = {}
 
         
 

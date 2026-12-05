@@ -6,6 +6,8 @@ quem recebe a entrada. Aqui validamos os valores já convertidos.
 import re
 from itertools import pairwise
 
+LIMITE_INSTANCIAS_ESPORADICAS = 100
+
 
 def validar_inteiro(valor, nome, minimo):
     """Rejeita também bool: True não é uma duração ou quantidade de CPUs."""

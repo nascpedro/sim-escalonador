@@ -3,7 +3,8 @@
 from models import Cpu, EstadoSimulacao, TCB, normalizar_id
 import padroes
 from servidores import tipo_servidor
-from validacao import normalizar_cor, validar_algoritmo, validar_inteiro, validar_intervalos_esporadicos
+from validacao import (LIMITE_INSTANCIAS_ESPORADICAS, normalizar_cor, validar_algoritmo,
+                       validar_inteiro, validar_intervalos_esporadicos)
 
 
 def carregar_configuracao(caminho):
@@ -17,7 +18,7 @@ def carregar_configuracao(caminho):
 
 
 def carregar_configuracao_b(caminho):
-    """Lê também tarefas aperiódicas e esporádicas; o modo B do motor é opt-in."""
+    """Lê os registros B; o motor opt-in decide a admissão da carga inicial."""
     return _carregar_configuracao(caminho, projeto_b=True)
 
 
@@ -125,9 +126,11 @@ def _ler_tarefa(campos, linha, ids_existentes, *, projeto_b):
 
 
 def _ler_instantes_relativos(texto, periodo, linha):
-    if periodo == 0 and texto:
-        raise ValueError(f"Linha {linha}: tarefa aperiódica com lista preenchida; deixe a lista vazia.")
     if periodo >= 0:
+        if texto:
+            if periodo == 0:
+                raise ValueError(f"Linha {linha}: tarefa aperiódica com lista preenchida; deixe a lista vazia.")
+            raise ValueError(f"Linha {linha}: só tarefa esporádica aceita lista de ativações; deixe a lista vazia.")
         return []
     if not texto:
         raise ValueError(
@@ -135,7 +138,7 @@ def _ler_instantes_relativos(texto, periodo, linha):
             "(primeira ocorrência no ingresso)."
         )
     tokens = texto.split(',')
-    limite = 100
+    limite = LIMITE_INSTANCIAS_ESPORADICAS
     if len(tokens) > limite:
         raise ValueError(
             f"Linha {linha}: lista esporádica com {len(tokens)} entradas; reduza para até {limite}."

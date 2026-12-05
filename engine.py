@@ -6,11 +6,11 @@ concluir exatamente no prazo é válido. O motor não conhece a interface.
 """
 import copy
 
+from admissao import validar_admissao
 from models import Cpu, EstadoSimulacao, EstadoTarefa, Ocorrencia, TCB, normalizar_id
 import motor_b
 import padroes
 from scheduler import escalonar
-from servidores import tipo_servidor
 from validacao import normalizar_cor, validar_algoritmo, validar_inteiro
 
 ESTADOS_ATIVOS = (EstadoTarefa.PRONTA, EstadoTarefa.EXECUTANDO, EstadoTarefa.SUSPENSA)
@@ -21,7 +21,7 @@ class Simulacao:
 
     def __init__(self, estado_inicial: EstadoSimulacao, algoritmo: str, *, projeto_b=False):
         if projeto_b:
-            motor_b.validar_configuracao(estado_inicial)
+            validar_admissao(estado_inicial, algoritmo)
         elif any(t.periodo <= 0 for t in estado_inicial.tarefas):
             raise ValueError('Tarefas não periódicas exigem projeto_b=True no motor.')
         self.projeto_b = projeto_b
@@ -86,6 +86,8 @@ class Simulacao:
 
     def _substituir_estado_atual(self, estado):
         """Uma intervenção aceita preserva o passado e invalida somente o futuro."""
+        if self.projeto_b:
+            validar_admissao(estado, estado.algoritmo)
         self.historico[self.instante_atual] = estado
         del self.historico[self.instante_atual + 1:]
 
@@ -131,23 +133,32 @@ class Simulacao:
         cores.update(e['cor'] for s in estados for e in s.eventos if 'cor' in e)
         return padroes.sugerir_tarefa(ids, cores, estados[-1].tick)
 
-    def adicionar_tarefa(self, id_tarefa, cor, ingresso, duracao, periodo, prazo):
-        """Inclui uma tarefa futura ou com chegada agora; nunca fabrica passado."""
+    def adicionar_tarefa(self, id_tarefa, cor, ingresso, duracao, periodo, prazo, *, instantes_relativos=()):
+        """Inclui um registro futuro ou com ingresso agora, sem fabricar passado."""
         id_tarefa = normalizar_id(id_tarefa)
-        if self.projeto_b and tipo_servidor(id_tarefa):
-            raise ValueError('ID reservado para servidor: configure o servidor na entrada do Projeto B.')
         estados = self.historico[:self.instante_atual + 1]
         if any(t.id == id_tarefa for s in estados for t in s.tarefas) or any(
                 e.get('id_tarefa') == id_tarefa for s in estados for e in s.eventos):
             raise ValueError('ID já utilizado neste histórico; escolha outro.')
-        for nome, valor, minimo in (('ingresso', ingresso, estados[-1].tick),
-                ('duracao', duracao, 1), ('periodo', periodo, 1), ('prazo', prazo, 1)):
-            validar_inteiro(valor, nome, minimo)
+        validar_inteiro(ingresso, 'ingresso', estados[-1].tick)
+        if not self.projeto_b:
+            for nome, valor in (('duracao', duracao), ('periodo', periodo), ('prazo', prazo)):
+                validar_inteiro(valor, nome, 1)
+            if instantes_relativos:
+                raise ValueError('Lista de ativações exige projeto_b=True no motor.')
         cor = normalizar_cor(cor)
         if any(t.cor.lstrip('#').upper() == cor[1:] for t in estados[-1].tarefas):
             raise ValueError('cor já utilizada por outra tarefa.')
         novo = copy.deepcopy(estados[-1])
-        novo.tarefas.append(TCB(id_tarefa, cor, ingresso, duracao, periodo, prazo))
+        # TCB soma ingresso e prazo ao nascer; a admissão valida o mínimo por tipo.
+        if self.projeto_b:
+            validar_inteiro(prazo, 'prazo', 0)
+        tarefa = TCB(id_tarefa, cor, ingresso, duracao, periodo, prazo)
+        try:
+            tarefa.instantes_relativos = list(instantes_relativos)
+        except TypeError as erro:
+            raise ValueError('instantes_relativos deve ser uma sequência de ticks inteiros.') from erro
+        novo.tarefas.append(tarefa)
         novo.eventos.append(dict(tipo='inclusao', tick=novo.tick, id_tarefa=id_tarefa, cor=cor))
         self._substituir_estado_atual(novo)
 
@@ -186,7 +197,7 @@ class Simulacao:
 
     def _validar_intervencao_b(self, tarefa):
         if self.projeto_b and not motor_b.eh_periodica(tarefa):
-            raise ValueError('Editar ou remover servidores ou tarefas não periódicas não é suportado na etapa 02b.')
+            raise ValueError('Editar ou remover servidores ou tarefas não periódicas não é suportado.')
 
     def _indice_tarefa(self, id_tarefa):
         for indice, tarefa in enumerate(self.estado_atual.tarefas):

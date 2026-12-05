@@ -8,34 +8,11 @@ from scheduler import chave_prioridade, escalonar
 from servidores import (
     candidata_periodica, fechar_orcamentos, preparar_orcamento, selecionar_bs, tipo_servidor,
 )
-from validacao import validar_inteiro
 
 
 def eh_periodica(tarefa):
     return tarefa.periodo > 0 and tipo_servidor(tarefa.id) is None
 
-
-def validar_configuracao(estado):
-    servidores = set()
-    for tarefa in estado.tarefas:
-        if tipo_servidor(tarefa.id):
-            if tarefa.id in servidores:
-                raise ValueError(f'ID de servidor duplicado: {tarefa.id!r}.')
-            if type(tarefa.periodo) is not int or tarefa.periodo <= 0:
-                raise ValueError(f'Servidor {tarefa.id!r} deve ter período positivo.')
-            validar_inteiro(tarefa.ingresso, f'ingresso do servidor {tarefa.id!r}', 0)
-            validar_inteiro(tarefa.duracao, f'duração do servidor {tarefa.id!r}', 1)
-            validar_inteiro(tarefa.prazo, f'prazo do servidor {tarefa.id!r}', 1)
-            servidores.add(tarefa.id)
-    for tarefa in estado.tarefas:
-        if tarefa.periodo <= 0:
-            validar_inteiro(tarefa.duracao, f'duração da tarefa {tarefa.id!r}', 1)
-            validar_inteiro(tarefa.prazo, f'prazo da tarefa {tarefa.id!r}', int(tarefa.periodo < 0))
-        if tarefa.periodo < 0:
-            if not servidores:
-                raise ValueError(f'Tarefa esporádica {tarefa.id!r} sem servidor: não há atendimento direto.')
-            if not tarefa.instantes_relativos:
-                raise ValueError(f'Tarefa esporádica {tarefa.id!r} exige lista de ativações.')
 
 
 def ha_trabalho(estado):

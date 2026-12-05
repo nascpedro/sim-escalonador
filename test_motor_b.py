@@ -2,6 +2,7 @@
 from pathlib import Path
 import random
 import unittest
+from unittest.mock import patch
 
 from engine import Simulacao
 from models import Cpu, EstadoSimulacao, EstadoTarefa, TCB
@@ -44,7 +45,15 @@ class TestParidadePeriodica(unittest.TestCase):
                 estado_a, algoritmo_a, _ = carregar_configuracao(caminho)
                 estado_b, algoritmo_b, _ = carregar_configuracao_b(caminho)
                 sim_a = Simulacao(estado_a, algoritmo_a)
-                sim_b = Simulacao(estado_b, algoritmo_b, projeto_b=True)
+                recusas_b = {'rm-perda-prazo.txt': 'RM.*teto', 'sobreposicao.txt': 'duração.*período'}
+                if nome in recusas_b:
+                    with self.assertRaisesRegex(ValueError, recusas_b[nome]):
+                        Simulacao(estado_b, algoritmo_b, projeto_b=True)
+                    # Compare o despacho mesmo nas cargas do A que o B não admite.
+                    with patch('engine.validar_admissao'):
+                        sim_b = Simulacao(estado_b, algoritmo_b, projeto_b=True)
+                else:
+                    sim_b = Simulacao(estado_b, algoritmo_b, projeto_b=True)
                 random.seed(42)
                 final_a = sim_a.executar_completa()
                 random.seed(42)
@@ -59,7 +68,7 @@ class TestParidadePeriodica(unittest.TestCase):
 class TestExecucaoDireta(unittest.TestCase):
     def test_edf_preemptivo_fila_prazos_e_replay(self):
         sim = simular(tarefa('z', 0, 2, 0, 0), tarefa('sem', 0, 1, 0, 0),
-                      tarefa('urgente', 1, 2, 0, 2), tarefa('empate', 2, 2, 0, 1))
+                      tarefa('urgente', 1, 2, 0, 2), tarefa('empate', 2, 2, 0, 2))
         sim.avancar()
         primeiro = sim.estado_atual
         self.assertEqual([r.id_tarefa for r in primeiro.fila_requisicoes], ['sem'])
@@ -78,7 +87,7 @@ class TestExecucaoDireta(unittest.TestCase):
             (2, 'urgente', None, 0), (3, 'empate', None, 0), (4, 'empate', None, 0),
             (5, 'z', None, 0), (6, 'sem', None, 0)])
         self.assertEqual([(e['id_tarefa'], e['tick'], e['prazo_absoluto'])
-                          for e in eventos(sim, 'perda_prazo')], [('empate', 3, 3)])
+                          for e in eventos(sim, 'perda_prazo')], [('empate', 4, 4)])
         self.assertEqual([(e['id_tarefa'], e['tick']) for e in eventos(sim, 'preempcao')], [('z', 1)])
         self.assertEqual(len(eventos(sim, 'ativacao')), 4)
         self.assertEqual(len(eventos(sim, 'conclusao')), 4)
@@ -121,7 +130,10 @@ class TestExecucaoDireta(unittest.TestCase):
     def test_esporadica_sem_servidor_e_falta_de_cpu_tem_diagnostico(self):
         with self.assertRaisesRegex(ValueError, 'esporádica.*esp.*sem servidor'):
             simular(tarefa('esp', 0, 1, -2, 2, [0, 2]))
-        sim = simular(tarefa('futura', 5, 1, 0, 0), cpus=0)
+        with self.assertRaisesRegex(ValueError, 'quantidade de CPUs'):
+            simular(tarefa('futura', 5, 1, 0, 0), cpus=0)
+        estado = EstadoSimulacao(0, [tarefa('futura', 5, 1, 2, 2)], [], 0)
+        sim = Simulacao(estado, 'EDF')
         with self.assertRaisesRegex(RuntimeError, 'nenhuma CPU'):
             sim.executar_completa()
         self.assertEqual(sim.estado_atual.tick, 0)
@@ -269,7 +281,7 @@ class TestBackgroundServer(unittest.TestCase):
         self.assertEqual(eventos(sim, 'perda_prazo'), [])
 
     def test_espera_por_folga_ate_esgotar_carga_periodica(self):
-        sim = simular(tarefa('p', 0, 2, 1, 1), tarefa('bs1', 0, 1, 1, 1),
+        sim = simular(tarefa('p', 0, 2, 2, 2), tarefa('bs1', 0, 1, 1, 1),
                       tarefa('q', 0, 1, 0, 1))
         self.assertEqual(sim.executar_completa().tick, 21)
         self.assertEqual(execucoes(sim), [(20, 'q', 'bs1', 0)])
@@ -293,8 +305,8 @@ class TestBackgroundServer(unittest.TestCase):
         sim.avancar(2)
         self.assertEqual(execucoes(sim), [(0, 'q', 'bs1', 1), (1, 'q', 'bs1', 0), (2, 'q', 'bs1', 0)])
         self.assertEqual(sim.estado_atual.conclusoes_b, {'q': 1})
-        with self.assertRaisesRegex(ValueError, 'ID.*servidor'):
-            sim.adicionar_tarefa('bs2', '#FF0000', 3, 1, 1, 1)
+        sim.adicionar_tarefa('bs2', '#FF0000', 3, 1, 1, 1)
+        self.assertEqual(sim.estado_atual.tarefas[-1].id, 'bs2')
         sim.modificar_tarefa_em_execucao('p', estado_tarefa=EstadoTarefa.SUSPENSA)
         with self.assertRaisesRegex(RuntimeError, 'tarefa p suspensa'):
             sim.executar_completa()

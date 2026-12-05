@@ -13,9 +13,14 @@ class TestJanelas(unittest.TestCase):
     def test_ps_e_ds_nas_figuras_215_e_216_com_ticks_inteiros(self):
         for servidor, tick_d in (('ps01', 15), ('ds01', 12)):
             with self.subTest(servidor=servidor):
-                sim = simular(tarefa('a', 0, 4, 10, 10), tarefa('b', 0, 8, 20, 20),
-                              tarefa(servidor, 0, 1, 5, 5), tarefa('c', 5, 1, 0, 0),
-                              tarefa('d', 12, 1, 0, 0), algoritmo='RM')
+                tarefas = (tarefa('a', 0, 4, 10, 10), tarefa('b', 0, 8, 20, 20),
+                           tarefa(servidor, 0, 1, 5, 5), tarefa('c', 5, 1, 0, 0),
+                           tarefa('d', 12, 1, 0, 0))
+                with self.assertRaisesRegex(ValueError, 'RM.*teto.*n=3'):
+                    simular(*tarefas, algoritmo='RM')
+                # Preserve o diagrama: o critério conservador recusa U=1 no RM.
+                with patch('engine.validar_admissao'):
+                    sim = simular(*tarefas, algoritmo='RM')
                 sim.avancar(17)
                 self.assertEqual(execucoes(sim), [(5, 'c', servidor, 0), (tick_d, 'd', servidor, 0)])
 
@@ -108,8 +113,8 @@ class TestSporadicServer(unittest.TestCase):
 
 class TestIntegracaoServidores(unittest.TestCase):
     def test_edf_da_cpu_independe_do_edf_e_fifo_dos_pedidos(self):
-        sim = simular(tarefa('ds01', 0, 4, 5, 4), tarefa('p', 0, 2, 9, 2),
-                      tarefa('p2', 5, 1, 11, 3), tarefa('z', 0, 1, 0, 0),
+        sim = simular(tarefa('ds01', 0, 4, 5, 4), tarefa('p', 0, 2, 20, 2),
+                      tarefa('p2', 5, 1, 20, 3), tarefa('z', 0, 1, 0, 0),
                       tarefa('a', 0, 1, 0, 0), tarefa('finita', 0, 1, 0, 4),
                       tarefa('urgente', 0, 1, 0, 2))
         sim.avancar(7)
@@ -133,7 +138,7 @@ class TestIntegracaoServidores(unittest.TestCase):
             sorteio.assert_called_once()
 
     def test_preempcao_replay_e_intervencoes_preservam_saldo_e_vinculo(self):
-        sim = simular(tarefa('ss01', 0, 3, 5, 5), tarefa('p', 0, 2, 3, 3),
+        sim = simular(tarefa('ss01', 0, 3, 20, 5), tarefa('p', 0, 2, 3, 3),
                       tarefa('q', 0, 3, 0, 0), tarefa('r', 1, 3, 0, 0), algoritmo='RM', cpus=2)
         sim.avancar(4)
         self.assertEqual(execucoes(sim), [(0, 'q', 'ss01', 1), (1, 'q', 'ss01', 1), (2, 'q', 'ss01', 0)])
@@ -164,7 +169,7 @@ class TestIntegracaoServidores(unittest.TestCase):
         self.assertIsNot(sim.estado_atual, anterior)
         self.assertEqual(anterior.tarefas[1].estado_tarefa, EstadoTarefa.AGUARDANDO)
         self.assertEqual(sim.estado_atual.orcamentos_b, anterior.orcamentos_b)
-        self.assertEqual(anterior.orcamentos_b['ss01'].reposicoes, {5: 1, 7: 1})
+        self.assertEqual(anterior.orcamentos_b['ss01'].reposicoes, {20: 1, 22: 1})
         self.assertEqual(next(iter(anterior.atendimentos_b.values())).id_cpu, 0)
 
     def test_parser_b_aceita_servidores_e_motor_termina_sem_ativacao_artificial(self):

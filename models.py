@@ -111,11 +111,11 @@ class EstadoSimulacao:
         # Eventos do intervalo que produziu este estado; os anteriores ficam no histórico.
         self.eventos = []
         self.fila_requisicoes: list[Requisicao] = []
-        self.tick_ultimas_chegadas_b: int | None = None
-        self.atendimentos_b: dict[Requisicao, Atendimento] = {}
-        self.prazos_perdidos_b: set[Requisicao] = set()
-        self.conclusoes_b: dict[int | str, int] = {}
-        self.orcamentos_b: dict[int | str, OrcamentoServidor] = {}
+        self.tick_ultimas_chegadas: int | None = None
+        self.atendimentos: dict[Requisicao, Atendimento] = {}
+        self.prazos_perdidos: set[Requisicao] = set()
+        self.conclusoes: dict[int | str, int] = {}
+        self.orcamentos: dict[int | str, OrcamentoServidor] = {}
 
         
 

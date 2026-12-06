@@ -20,7 +20,7 @@ def validar_admissao(estado, algoritmo):
     algoritmo = validar_algoritmo(algoritmo)
     cpus = validar_inteiro(len(estado.cpus), 'quantidade de CPUs', 1)
     servidores = {t.id for t in estado.tarefas if tipo_servidor(t.id)}
-    if servidores and any(a.id_servidor is None for a in estado.atendimentos_b.values()):
+    if servidores and any(a.id_servidor is None for a in estado.atendimentos.values()):
         raise ValueError('Não é possível incluir o primeiro servidor com atendimento direto em andamento.')
 
     taxas = []

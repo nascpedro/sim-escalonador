@@ -188,7 +188,7 @@ class TestJanelaB(unittest.TestCase):
             self.assertIn('Servidor ss1', textos)
             sim = self.janela.simulacao
             assert sim is not None
-            self.assertEqual(sim.estado_atual.conclusoes_b, {'esp': 2, 'sem-prazo': 1})
+            self.assertEqual(sim.estado_atual.conclusoes, {'esp': 2, 'sem-prazo': 1})
 
     def test_canvas_marca_conclusoes_simultaneas_nas_duas_cpus(self):
         with TemporaryDirectory(dir=os.environ.get('SIMULADOR_TEST_TMP')) as pasta:

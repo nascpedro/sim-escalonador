@@ -103,16 +103,16 @@ def preparar_gantt(simulacao):
     cpus = list(dict.fromkeys(c.id_cpu for s in estados for c in s.cpus))
     eventos = [e for s in estados for e in s.eventos
                if e['tipo'] in EVENTOS and 0 <= e['tick'] <= fim]
-    tipos_b = {}
+    tipos = {}
     if simulacao.projeto_b:
         for estado in estados:
             for tarefa in estado.tarefas:
                 if tipo_servidor(tarefa.id):
-                    tipos_b[tarefa.id] = 'Servidor'
+                    tipos[tarefa.id] = 'Servidor'
                 elif tarefa.periodo <= 0:
-                    tipos_b[tarefa.id] = 'Esporádica' if tarefa.periodo < 0 else 'Aperiódica'
-    grupos = coletar_intervalos(estados, eventos, fim, tipos_b)
-    return fim, ids, cpus, eventos, grupos, tipos_b
+                    tipos[tarefa.id] = 'Esporádica' if tarefa.periodo < 0 else 'Aperiódica'
+    grupos = coletar_intervalos(estados, eventos, fim, tipos)
+    return fim, ids, cpus, eventos, grupos, tipos
 
 
 def geometria_gantt(dados):
@@ -137,15 +137,15 @@ def geometria_gantt(dados):
 
 
 def tamanho_gantt(dados, escala=24):
-    fim, ids, cpus, _, _, tipos_b = dados
+    fim, ids, cpus, _, _, tipos = dados
     margem = max(120, max((len(str(id_)) * 9 + 75 for id_ in ids), default=120))
-    if tipos_b:
+    if tipos:
         largura_cpu = max((len(str(cpu)) for cpu in cpus), default=1)
         margem = max(margem, max((len(tipo) + len(str(id_)) + largura_cpu + 8) * 9
-                                 for id_, tipo in tipos_b.items()))
+                                 for id_, tipo in tipos.items()))
     largura = max(margem + 810, margem + max(1, fim) * escala + 30)
     _, _, _, eixo = geometria_gantt(dados)
-    return largura, eixo + (215 if tipos_b else 190), margem
+    return largura, eixo + (215 if tipos else 190), margem
 
 
 def cor_texto(cor):
@@ -158,12 +158,12 @@ def desenhar_rotulos(dados, destino):
     """A GUI usa outro Canvas para manter esta coluna fixa durante a rolagem."""
     linhas_cpu, linhas, sublinhas, _ = geometria_gantt(dados)
     _, _, margem = tamanho_gantt(dados)
-    tipos_b = dados[5]
+    tipos = dados[5]
     destino.texto(12, 20, 'Recurso')
     for cpu, y in linhas_cpu.items():
         destino.texto(12, y+10, f'CPU {cpu}')
     for id_, y in linhas.items():
-        destino.texto(12, y+10, f'{tipos_b.get(id_, "Tarefa")} {id_}')
+        destino.texto(12, y+10, f'{tipos.get(id_, "Tarefa")} {id_}')
     for (_, cpu), y in sublinhas.items():
         destino.texto(margem-30, y+10, f'CPU {cpu}', centro=True)
 
@@ -259,7 +259,7 @@ def _desenhar_eventos(destino, eventos, linhas, sublinhas, margem, escala):
             marcador(destino, tipo, margem+evento['tick']*escala, y, cor)
 
 
-def _desenhar_legenda(destino, margem, eixo_x, tem_b):
+def _desenhar_legenda(destino, margem, eixo_x, tem):
     base = eixo_x+48
     destino.texto(margem, base, 'Blocos: CPU mostra tarefa; tarefa mostra o número da CPU.')
     estilos = [('Execução', '#7faacb', False), ('Pronta (só contorno)', '', False),
@@ -268,7 +268,7 @@ def _desenhar_legenda(destino, margem, eixo_x, tem_b):
         x, y = margem+12+(i % 3)*260, base+26+(i//3)*24
         destino.retangulo(x-12, y-8, 23, 16, cor, textura)
         destino.texto(x+21, y, nome)
-    if tem_b:
+    if tem:
         x, y = margem+272, base+50
         destino.retangulo(x-12, y-8, 23, 16, '#7faacb')
         destino.retangulo(x-12, y-8, 23, ALTURA_SERVIDOR, '#526171')
@@ -276,14 +276,14 @@ def _desenhar_legenda(destino, margem, eixo_x, tem_b):
         destino.texto(margem, base+76,
             'CPU: pedido com faixa superior do servidor. Linha do servidor: faixa inferior do pedido.')
     for i, (tipo, (nome, cor, _)) in enumerate(EVENTOS.items()):
-        x, y = margem+12+(i % 3)*260, base+(102 if tem_b else 78)+(i//3)*24
+        x, y = margem+12+(i % 3)*260, base+(102 if tem else 78)+(i//3)*24
         marcador(destino, tipo, x, y, cor)
         destino.texto(x+21, y, nome)
 
 
 def desenhar_gantt(dados, destino, algoritmo, escala=24, *, incluir_rotulos=True):
     """O mesmo desenho para tela e SVG; rótulos de CPU não alteram sua numeração."""
-    fim, _, _, eventos, grupos, tipos_b = dados
+    fim, _, _, eventos, grupos, tipos = dados
     largura, altura, margem = tamanho_gantt(dados, escala)
     linhas_cpu, linhas, sublinhas, eixo_x = geometria_gantt(dados)
     destino.texto(margem, 20, f'Gantt · {algoritmo} · 0 a {fim} ticks')
@@ -292,7 +292,7 @@ def desenhar_gantt(dados, destino, algoritmo, escala=24, *, incluir_rotulos=True
         desenhar_rotulos(dados, destino)
     _desenhar_barras(destino, grupos, linhas_cpu, linhas, sublinhas, margem, escala)
     _desenhar_eventos(destino, eventos, linhas, sublinhas, margem, escala)
-    _desenhar_legenda(destino, margem, eixo_x, bool(tipos_b))
+    _desenhar_legenda(destino, margem, eixo_x, bool(tipos))
     return largura, altura
 
 

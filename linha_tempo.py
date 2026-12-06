@@ -13,17 +13,17 @@ def _estava_pronta_no_intervalo(tarefa, executadas, ativadas):
     return tarefa.estado_tarefa == EstadoTarefa.AGUARDANDO and tarefa.id in ativadas
 
 
-def _trechos_do_intervalo(anterior, posterior, fim, tipos_b):
+def _trechos_do_intervalo(anterior, posterior, fim, tipos):
     """Extrai os trechos unitários de suspensão, espera (pronta), execução e CPU ociosa em [t, t+1)."""
     cores = {t.id: '#' + t.cor.lstrip('#') for t in anterior.tarefas}
     executadas = {e['id_tarefa'] for e in posterior.eventos if e['tipo'] == 'execucao'}
     ativadas = {e['id_tarefa'] for e in posterior.eventos
                 if e['tipo'] == 'ativacao' and e['tick'] == anterior.tick}
     pendentes = {r.id_tarefa for r in anterior.fila_requisicoes}
-    pendentes.update(r.id_tarefa for r in anterior.atendimentos_b)
+    pendentes.update(r.id_tarefa for r in anterior.atendimentos)
     trechos = []
     for tarefa in anterior.tarefas:
-        categoria = tipos_b.get(tarefa.id)
+        categoria = tipos.get(tarefa.id)
         if categoria == 'Servidor':
             continue
         if categoria:
@@ -60,7 +60,7 @@ def _unir_trechos_contiguos(grupos, trechos, fronteiras):
             grupo.append([a, b])
 
 
-def coletar_intervalos(estados, eventos, fim, tipos_b):
+def coletar_intervalos(estados, eventos, fim, tipos):
     """Converte eventos em trechos e une vizinhos sem atravessar eventos da tarefa."""
     fronteiras = set()
     for evento in eventos:
@@ -68,6 +68,6 @@ def coletar_intervalos(estados, eventos, fim, tipos_b):
         fronteiras.update((id_, evento['tick']) for id_ in ids)
     grupos = {}
     for anterior, posterior in zip(estados, estados[1:]):
-        trechos = _trechos_do_intervalo(anterior, posterior, fim, tipos_b)
+        trechos = _trechos_do_intervalo(anterior, posterior, fim, tipos)
         _unir_trechos_contiguos(grupos, trechos, fronteiras)
     return grupos

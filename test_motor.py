@@ -43,25 +43,25 @@ class TestParidadePeriodica(unittest.TestCase):
             with self.subTest(arquivo=nome):
                 caminho = PASTA / nome
                 estado_a, algoritmo_a, _ = carregar_configuracao(caminho)
-                estado_b, algoritmo_b, _ = carregar_configuracao_b(caminho)
+                estado, algoritmo, _ = carregar_configuracao_b(caminho)
                 sim_a = Simulacao(estado_a, algoritmo_a)
-                recusas_b = {'rm-perda-prazo.txt': 'RM.*teto', 'sobreposicao.txt': 'duração.*período'}
-                if nome in recusas_b:
-                    with self.assertRaisesRegex(ValueError, recusas_b[nome]):
-                        Simulacao(estado_b, algoritmo_b, projeto_b=True)
+                recusas = {'rm-perda-prazo.txt': 'RM.*teto', 'sobreposicao.txt': 'duração.*período'}
+                if nome in recusas:
+                    with self.assertRaisesRegex(ValueError, recusas[nome]):
+                        Simulacao(estado, algoritmo, projeto_b=True)
                     # Compare o despacho mesmo nas cargas do A que o B não admite.
                     with patch('engine.validar_admissao'):
-                        sim_b = Simulacao(estado_b, algoritmo_b, projeto_b=True)
+                        sim = Simulacao(estado, algoritmo, projeto_b=True)
                 else:
-                    sim_b = Simulacao(estado_b, algoritmo_b, projeto_b=True)
+                    sim = Simulacao(estado, algoritmo, projeto_b=True)
                 random.seed(42)
                 final_a = sim_a.executar_completa()
                 random.seed(42)
-                final_b = sim_b.executar_completa()
-                self.assertEqual(final_b.tick, final_a.tick)
+                final = sim.executar_completa()
+                self.assertEqual(final.tick, final_a.tick)
                 if nome == 'configuracao.txt':
-                    self.assertEqual(final_b.tick, 185)
-                self.assertEqual([s.eventos for s in sim_b.historico],
+                    self.assertEqual(final.tick, 185)
+                self.assertEqual([s.eventos for s in sim.historico],
                                  [s.eventos for s in sim_a.historico])
 
 
@@ -72,17 +72,17 @@ class TestExecucaoDireta(unittest.TestCase):
         sim.avancar()
         primeiro = sim.estado_atual
         self.assertEqual([r.id_tarefa for r in primeiro.fila_requisicoes], ['sem'])
-        atendimento, = primeiro.atendimentos_b.values()
+        atendimento, = primeiro.atendimentos.values()
         self.assertEqual((atendimento.requisicao.id_tarefa, atendimento.executado,
                           atendimento.id_cpu), ('z', 1, 0))
         self.assertEqual(primeiro.cpus[0].id_requisicao_alocada, atendimento.requisicao)
         sim.avancar()
         self.assertEqual([r.id_tarefa for r in sim.estado_atual.fila_requisicoes], ['sem'])
-        self.assertIsNone(sim.estado_atual.atendimentos_b[atendimento.requisicao].id_cpu)
+        self.assertIsNone(sim.estado_atual.atendimentos[atendimento.requisicao].id_cpu)
         self.assertEqual(atendimento.id_cpu, 0)
         final = sim.executar_completa()
         self.assertEqual(final.tick, 7)
-        self.assertEqual(final.conclusoes_b, {'z': 1, 'urgente': 1, 'empate': 1, 'sem': 1})
+        self.assertEqual(final.conclusoes, {'z': 1, 'urgente': 1, 'empate': 1, 'sem': 1})
         self.assertEqual(execucoes(sim), [(0, 'z', None, 0), (1, 'urgente', None, 0),
             (2, 'urgente', None, 0), (3, 'empate', None, 0), (4, 'empate', None, 0),
             (5, 'z', None, 0), (6, 'sem', None, 0)])
@@ -122,7 +122,7 @@ class TestExecucaoDireta(unittest.TestCase):
         sim = Simulacao(estado, algoritmo, projeto_b=True)
         final = sim.executar_completa()
         self.assertEqual(final.tick, 94)
-        self.assertEqual(final.conclusoes_b, {5: 1})
+        self.assertEqual(final.conclusoes, {5: 1})
         self.assertEqual([t.instancias_concluidas for t in final.tarefas[:3]], [10, 10, 10])
         self.assertEqual(len(eventos(sim, 'execucao')), 1)
         self.assertEqual(eventos(sim, 'perda_prazo'), [])
@@ -270,13 +270,13 @@ class TestBackgroundServer(unittest.TestCase):
         self.assertIn((1, 'extra', 'bs1', 2), execucoes(sim))
         self.assertEqual([(e['ativacao'], e['tick']) for e in eventos(sim, 'conclusao')
                           if e['id_tarefa'] == 'esp'], [(0, 3), (1, 4)])
-        self.assertEqual(final.conclusoes_b, {'esp': 2, 'extra': 1})
+        self.assertEqual(final.conclusoes, {'esp': 2, 'extra': 1})
         self.assertEqual(final.tick, 37)
 
     def test_todos_os_offsets_apos_a_decima_requisicao(self):
         sim = simular(tarefa('bs1', 0, 1, 9, 9), tarefa('esp', 10, 1, -2, 1, range(0, 200, 2)))
         self.assertEqual(sim.executar_completa().tick, 209)
-        self.assertEqual(sim.estado_atual.conclusoes_b, {'esp': 100})
+        self.assertEqual(sim.estado_atual.conclusoes, {'esp': 100})
         self.assertEqual([e['ativacao'] for e in eventos(sim, 'conclusao')], list(range(10, 210, 2)))
         self.assertEqual(eventos(sim, 'perda_prazo'), [])
 
@@ -299,12 +299,12 @@ class TestBackgroundServer(unittest.TestCase):
         self.assertEqual(len(sim.historico), 3)
         sim.configurar_sistema('EDF', 0, 1)
         self.assertEqual(len(sim.historico), 2)
-        atendimento, = sim.estado_atual.atendimentos_b.values()
+        atendimento, = sim.estado_atual.atendimentos.values()
         self.assertEqual((atendimento.executado, atendimento.id_cpu), (1, None))
-        self.assertEqual(next(iter(anterior.atendimentos_b.values())).id_cpu, 1)
+        self.assertEqual(next(iter(anterior.atendimentos.values())).id_cpu, 1)
         sim.avancar(2)
         self.assertEqual(execucoes(sim), [(0, 'q', 'bs1', 1), (1, 'q', 'bs1', 0), (2, 'q', 'bs1', 0)])
-        self.assertEqual(sim.estado_atual.conclusoes_b, {'q': 1})
+        self.assertEqual(sim.estado_atual.conclusoes, {'q': 1})
         sim.adicionar_tarefa('bs2', '#FF0000', 3, 1, 1, 1)
         self.assertEqual(sim.estado_atual.tarefas[-1].id, 'bs2')
         sim.modificar_tarefa_em_execucao('p', estado_tarefa=EstadoTarefa.SUSPENSA)

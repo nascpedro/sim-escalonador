@@ -112,7 +112,7 @@ class Simulacao:
             proximo_id += 1
         ids = {c.id_cpu for c in novo.cpus}
         if self.projeto_b:
-            for atendimento in novo.atendimentos_b.values():
+            for atendimento in novo.atendimentos.values():
                 if atendimento.id_cpu not in ids:
                     atendimento.id_cpu = None
         for tarefa in novo.tarefas:
@@ -166,7 +166,7 @@ class Simulacao:
         """Remove também ocorrências pendentes e libera a CPU, preservando o passado."""
         anterior = self.estado_atual
         tarefa = anterior.tarefas[self._indice_tarefa(id_tarefa)]
-        self._validar_intervencao_b(tarefa)
+        self._validar_intervencao(tarefa)
         novo = copy.deepcopy(anterior)
         novo.tarefas = [t for t in novo.tarefas if t.id != id_tarefa]
         self._liberar_cpu(novo, id_tarefa)
@@ -184,7 +184,7 @@ class Simulacao:
             return
         self._validar_campos_tarefa(id_tarefa, alteracoes)
         anterior = self.estado_atual.tarefas[indice]
-        self._validar_intervencao_b(anterior)
+        self._validar_intervencao(anterior)
         nova = copy.deepcopy(anterior)
         for campo, valor in alteracoes.items():
             setattr(nova, campo, valor)
@@ -195,7 +195,7 @@ class Simulacao:
             nova.tempo_exec_quantum = 0
         self._aplicar_edicao_tarefa(indice, nova, cpu)
 
-    def _validar_intervencao_b(self, tarefa):
+    def _validar_intervencao(self, tarefa):
         if self.projeto_b and not motor.eh_periodica(tarefa):
             raise ValueError('Editar ou remover servidores ou tarefas não periódicas não é suportado.')
 
@@ -358,7 +358,7 @@ class Simulacao:
             for cpu in estado.cpus:
                 requisicao = cpu.id_requisicao_alocada
                 if requisicao is not None:
-                    servidor = estado.atendimentos_b[requisicao].id_servidor
+                    servidor = estado.atendimentos[requisicao].id_servidor
                     ids_selecionadas.append(requisicao.id_tarefa if servidor is None else servidor)
         self._registrar_sorteios(estado, sorteios, ids_selecionadas)
         self._alocar_cpus(estado, ordenadas)

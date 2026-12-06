@@ -135,8 +135,8 @@ class TestIntervencaoTransacional(unittest.TestCase):
         futuro = sim.estado_atual
         sim.retroceder(3)
         self.assertTrue(sim.estado_atual.fila_requisicoes)
-        self.assertTrue(sim.estado_atual.atendimentos_b)
-        self.assertEqual(sim.estado_atual.orcamentos_b['ss1'].reposicoes, {3: 1})
+        self.assertTrue(sim.estado_atual.atendimentos)
+        self.assertEqual(sim.estado_atual.orcamentos['ss1'].reposicoes, {3: 1})
         self.sem_alteracao(sim, 'EDF.*teto', sim.configurar_sistema, 'EDF', 1, 1)
         self.sem_alteracao(sim, 'RM.*teto', sim.configurar_sistema, 'RM', 1, 1)
         self.sem_alteracao(sim, 'EDF.*teto', sim.adicionar_tarefa, 'p2', '555555', 1, 3, 3, 3)
@@ -217,7 +217,7 @@ class TestIntervencaoTransacional(unittest.TestCase):
             self.assertEqual(sim.estado_atual.eventos[-1]['id_tarefa'], id_)
         self.assertEqual([t.id for t in substituido.tarefas], ['p'])
         final = sim.executar_completa()
-        self.assertEqual(final.conclusoes_b, {'a': 1, 'e': 2})
+        self.assertEqual(final.conclusoes, {'a': 1, 'e': 2})
         self.assertEqual([e['tick'] for e in eventos(sim, 'ativacao') if e['id_tarefa'] == 'e'], [1, 3])
 
     def test_primeiro_servidor_nao_orfana_pedido_direto_ja_vinculado(self):
@@ -228,7 +228,7 @@ class TestIntervencaoTransacional(unittest.TestCase):
                            'bs1', '111111', 1, 1, 1, 1)
         sim.avancar()
         sim.adicionar_tarefa('bs1', '111111', 2, 1, 1, 1)
-        self.assertEqual(sim.estado_atual.conclusoes_b, {'a': 1})
+        self.assertEqual(sim.estado_atual.conclusoes, {'a': 1})
 
     def test_esporadica_runtime_exige_servidor_e_prazo(self):
         sim = simular(tarefa('a', 0, 1, 0, 0))
@@ -243,7 +243,7 @@ class TestIntervencaoTransacional(unittest.TestCase):
         self.sem_alteracao(sim, 'EDF.*teto', sim.adicionar_tarefa, 'p2', '111111', 0, 1, 1, 1)
         sim.adicionar_tarefa('a', '222222', 0, 1, 0, 0)
         sim.avancar(10)
-        self.assertFalse(sim.estado_atual.conclusoes_b)
+        self.assertFalse(sim.estado_atual.conclusoes)
         sim.adicionar_tarefa('p2', '111111', 11, 1, 1, 1)
-        self.assertEqual(sim.executar_completa().conclusoes_b, {'a': 1})
+        self.assertEqual(sim.executar_completa().conclusoes, {'a': 1})
         self.assertEqual([(e['tick'], e['id_servidor']) for e in eventos(sim, 'conclusao')], [(11, None)])

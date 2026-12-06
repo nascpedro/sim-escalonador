@@ -30,7 +30,7 @@ class TestJanelas(unittest.TestCase):
         final = sim.executar_completa()
         self.assertEqual([t for t, _, _, _ in execucoes(sim)], [2, 7, 8, 9, 12])
         self.assertEqual(final.tick, 13)
-        self.assertEqual(final.conclusoes_b, {'a': 1, 'b': 1})
+        self.assertEqual(final.conclusoes, {'a': 1, 'b': 1})
         self.assertEqual(eventos(sim, 'perda_prazo'), [])
 
     def test_ds_mantem_sobra_e_recomeca_na_fronteira_sem_acumular(self):
@@ -39,7 +39,7 @@ class TestJanelas(unittest.TestCase):
         final = sim.executar_completa()
         self.assertEqual([t for t, _, _, _ in execucoes(sim)], [5, 6, 7, 8, 12])
         self.assertEqual(final.tick, 13)
-        self.assertEqual(final.conclusoes_b, {'a': 1, 'b': 1})
+        self.assertEqual(final.conclusoes, {'a': 1, 'b': 1})
 
     def test_ps_com_pedido_na_fronteira_aguarda_periodica_mais_prioritaria(self):
         sim = simular(tarefa('ps01', 1, 2, 5, 5), tarefa('p', 1, 1, 3, 3),
@@ -56,9 +56,9 @@ class TestJanelas(unittest.TestCase):
                 self.assertEqual(execucoes(sim), [(0, 'a', servidor, 0), (0, 'b', servidor, 1),
                     (1, 'a', servidor, 0), (5, 'a', servidor, 0), (5, 'b', servidor, 1),
                     (6, 'b', servidor, 0)])
-                self.assertEqual([s.orcamentos_b[servidor].saldo for s in sim.historico[1:]],
+                self.assertEqual([s.orcamentos[servidor].saldo for s in sim.historico[1:]],
                                  [1, 0, 0, 0, 0, 1, 0])
-                self.assertEqual((final.tick, final.conclusoes_b), (7, {'a': 1, 'b': 1}))
+                self.assertEqual((final.tick, final.conclusoes), (7, {'a': 1, 'b': 1}))
 
 
 class TestSporadicServer(unittest.TestCase):
@@ -66,14 +66,14 @@ class TestSporadicServer(unittest.TestCase):
         sim = simular(tarefa('p', 0, 1, 3, 3), tarefa('ss01', 0, 2, 6, 6),
                       tarefa('q', 1, 8, 0, 0), algoritmo='RM')
         sim.avancar(7)
-        self.assertEqual(sim.historico[2].orcamentos_b['ss01'].reposicoes, {6: 1})
-        self.assertEqual(sim.historico[7].orcamentos_b['ss01'].saldo, 2)
+        self.assertEqual(sim.historico[2].orcamentos['ss01'].reposicoes, {6: 1})
+        self.assertEqual(sim.historico[7].orcamentos['ss01'].saldo, 2)
 
         # Com C=P, a servidora pode ocupar a CPU em ambos os lados da reposição.
         sim = simular(tarefa('ss01', 0, 2, 2, 2), tarefa('q', 0, 6, 0, 0))
         final = sim.executar_completa()
         self.assertEqual([t for t, _, _, _ in execucoes(sim)], list(range(6)))
-        self.assertEqual(final.orcamentos_b['ss01'].reposicoes, {6: 2})
+        self.assertEqual(final.orcamentos['ss01'].reposicoes, {6: 2})
 
     def test_figura_217_preempcao_preserva_intervalo_ativo(self):
         # Um tick representa meia unidade. A figura excede o teto suficiente do RM.
@@ -84,42 +84,42 @@ class TestSporadicServer(unittest.TestCase):
         sim.avancar(37)
         self.assertEqual([(t, pedido) for t, pedido, _, _ in execucoes(sim)],
                          [(9, 'c'), (12, 'c'), (16, 'd'), (17, 'd')])
-        self.assertEqual(sim.historico[18].orcamentos_b['ss01'].reposicoes, {29: 2, 36: 2})
-        self.assertEqual([sim.historico[t].orcamentos_b['ss01'].saldo for t in (29, 30, 36, 37)],
+        self.assertEqual(sim.historico[18].orcamentos['ss01'].reposicoes, {29: 2, 36: 2})
+        self.assertEqual([sim.historico[t].orcamentos['ss01'].saldo for t in (29, 30, 36, 37)],
                          [1, 3, 3, 5])
 
     def test_orcamento_global_reposto_por_intervalo_ativo(self):
         sim = simular(tarefa('ss01', 0, 5, 10, 10), tarefa('a', 5, 4, 0, 0),
                       tarefa('b', 5, 4, 0, 0), tarefa('futura', 18, 1, 0, 0), cpus=2)
         sim.avancar(8)
-        antes = sim.estado_atual.orcamentos_b['ss01']
+        antes = sim.estado_atual.orcamentos['ss01']
         self.assertEqual((antes.saldo, antes.reposicoes), (0, {15: 5}))
         sim.avancar(7)
-        esperando = sim.estado_atual.orcamentos_b['ss01']
+        esperando = sim.estado_atual.orcamentos['ss01']
         self.assertEqual((esperando.saldo, esperando.reposicoes), (0, antes.reposicoes))
         self.assertFalse(esperando.executou)
         sim.avancar()
-        em16 = sim.estado_atual.orcamentos_b['ss01']
+        em16 = sim.estado_atual.orcamentos['ss01']
         self.assertEqual((em16.saldo, em16.reposicoes), (3, {25: 2}))
         sim.avancar()
-        em17 = sim.estado_atual.orcamentos_b['ss01']
+        em17 = sim.estado_atual.orcamentos['ss01']
         self.assertEqual((em17.saldo, em17.reposicoes), (2, {25: 3}))
         sim.avancar()
-        em18 = sim.estado_atual.orcamentos_b['ss01']
+        em18 = sim.estado_atual.orcamentos['ss01']
         self.assertEqual((em18.saldo, em18.reposicoes), (2, {25: 3}))
         final = sim.executar_completa()
         self.assertEqual(execucoes(sim), [(5, 'a', 'ss01', 0), (5, 'b', 'ss01', 1),
             (6, 'a', 'ss01', 0), (6, 'b', 'ss01', 1), (7, 'a', 'ss01', 0),
             (15, 'a', 'ss01', 0), (15, 'b', 'ss01', 1), (16, 'b', 'ss01', 0),
             (18, 'futura', 'ss01', 0)])
-        self.assertEqual((final.tick, final.conclusoes_b), (19, {'a': 1, 'b': 1, 'futura': 1}))
+        self.assertEqual((final.tick, final.conclusoes), (19, {'a': 1, 'b': 1, 'futura': 1}))
         self.assertEqual((antes.saldo, antes.reposicoes), (0, {15: 5}))
         for estado in sim.historico[1:]:
-            orcamento = estado.orcamentos_b['ss01']
+            orcamento = estado.orcamentos['ss01']
             self.assertGreaterEqual(orcamento.saldo, 0)
             self.assertEqual(orcamento.saldo + sum(orcamento.reposicoes.values()), 5)
         sim.retroceder(final.tick - 8)
-        self.assertIs(sim.estado_atual.orcamentos_b['ss01'], antes)
+        self.assertIs(sim.estado_atual.orcamentos['ss01'], antes)
         self.assertIs(sim.executar_completa(), final)
 
     def test_dois_ss_com_orcamentos_proprios_e_bs_nao_rouba_reservas(self):
@@ -131,8 +131,8 @@ class TestSporadicServer(unittest.TestCase):
         self.assertEqual(execucoes(sim), [(0, 'c', 'ss01', 0), (0, 'a', 'ss02', 1),
             (0, 'b', 'ss02', 2), (4, 'c', 'ss01', 0), (6, 'a', 'ss02', 0), (6, 'b', 'ss02', 1)])
         self.assertEqual(final.tick, 7)
-        self.assertEqual(final.conclusoes_b, {'c': 1, 'a': 1, 'b': 1})
-        self.assertEqual([(final.orcamentos_b[id_].saldo, final.orcamentos_b[id_].reposicoes)
+        self.assertEqual(final.conclusoes, {'c': 1, 'a': 1, 'b': 1})
+        self.assertEqual([(final.orcamentos[id_].saldo, final.orcamentos[id_].reposicoes)
                           for id_ in ('ss01', 'ss02')], [(0, {8: 1}), (0, {12: 2})])
         self.assertEqual(eventos(sim, 'perda_prazo'), [])
 
@@ -173,10 +173,10 @@ class TestIntegracaoServidores(unittest.TestCase):
         self.assertTrue(sim.configurar_sistema('RM', 0, 1))
         self.assertEqual(len(sim.historico), 2)
         reduzido = sim.estado_atual
-        atendimento, = reduzido.atendimentos_b.values()
+        atendimento, = reduzido.atendimentos.values()
         self.assertEqual((atendimento.executado, atendimento.id_cpu, atendimento.id_servidor), (1, None, 'ss01'))
-        self.assertEqual(next(iter(origem.atendimentos_b.values())).id_cpu, 1)
-        self.assertEqual(reduzido.orcamentos_b, origem.orcamentos_b)
+        self.assertEqual(next(iter(origem.atendimentos.values())).id_cpu, 1)
+        self.assertEqual(reduzido.orcamentos, origem.orcamentos)
         sim.avancar(3)
         self.assertEqual(execucoes(sim), [(0, 'q', 'ss01', 1), (2, 'q', 'ss01', 0)])
         self.assertEqual([(e['tick'], e['id_tarefa'], e['id_servidor'])
@@ -194,9 +194,9 @@ class TestIntegracaoServidores(unittest.TestCase):
         self.assertEqual(len(sim.historico), 4)
         self.assertIsNot(sim.estado_atual, anterior)
         self.assertEqual(anterior.tarefas[1].estado_tarefa, EstadoTarefa.AGUARDANDO)
-        self.assertEqual(sim.estado_atual.orcamentos_b, anterior.orcamentos_b)
-        self.assertEqual(anterior.orcamentos_b['ss01'].reposicoes, {20: 2})
-        self.assertEqual(next(iter(anterior.atendimentos_b.values())).id_cpu, 0)
+        self.assertEqual(sim.estado_atual.orcamentos, anterior.orcamentos)
+        self.assertEqual(anterior.orcamentos['ss01'].reposicoes, {20: 2})
+        self.assertEqual(next(iter(anterior.atendimentos.values())).id_cpu, 0)
 
     def test_parser_b_aceita_servidores_e_motor_termina_sem_ativacao_artificial(self):
         texto = ('EDF;0;2\nBS01;111111;8;1;9;9\nPs01;222222;0;1;9;9\n'
@@ -208,7 +208,7 @@ class TestIntegracaoServidores(unittest.TestCase):
         self.assertEqual([t.id for t in estado.tarefas[:4]], ['bs01', 'ps01', 'ds01', 'ss01'])
         sim = Simulacao(estado, algoritmo, projeto_b=True)
         final = sim.executar_completa()
-        self.assertEqual((final.tick, final.conclusoes_b), (10, {'a': 1, 'b': 2}))
+        self.assertEqual((final.tick, final.conclusoes), (10, {'a': 1, 'b': 2}))
         self.assertEqual([(e['tick'], e['id_tarefa'], e['id_servidor'])
                           for e in eventos(sim, 'execucao')], [(0, 'b', 'ss01'), (0, 'a', 'ds01'), (9, 'b', 'ss01')])
         self.assertEqual(eventos(sim, 'perda_prazo'), [])

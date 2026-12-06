@@ -47,17 +47,17 @@ def _formatar_resumo_snapshot(estado):
     return f'\nTicks ociosos:\n{ociosas}\n\nEventos do snapshot:\n{eventos}'
 
 
-def _formatar_detalhes_b(tarefa, estado):
+def _formatar_detalhes(tarefa, estado):
     tipo = tipo_servidor(tarefa.id)
     if tipo:
         texto = (f'Servidor {tipo.upper()} · {tarefa.id}\nIngresso: {tarefa.ingresso}\n'
                  f'Duração / período / prazo: {tarefa.duracao} / {tarefa.periodo} / {tarefa.prazo}\n')
-        orcamento = estado.orcamentos_b.get(tarefa.id)
+        orcamento = estado.orcamentos.get(tarefa.id)
         if tipo == 'bs':
             texto += 'Usa folgas, sem orçamento.\n'
         elif orcamento is not None:
             texto += f'Saldo: {orcamento.saldo}\nReposições pendentes: {orcamento.reposicoes}\n'
-        vinculados = [f'{r.id_tarefa}@{r.ativacao}' for r, a in estado.atendimentos_b.items()
+        vinculados = [f'{r.id_tarefa}@{r.ativacao}' for r, a in estado.atendimentos.items()
                       if a.id_servidor == tarefa.id]
         return texto + f'Pedidos vinculados: {", ".join(vinculados) or "nenhum"}\n'
     tipo = 'Esporádica' if tarefa.periodo < 0 else 'Aperiódica'
@@ -65,9 +65,9 @@ def _formatar_detalhes_b(tarefa, estado):
     fila = [r.ativacao for r in estado.fila_requisicoes if r.id_tarefa == tarefa.id]
     texto = (f'{tipo} · {tarefa.id}\nIngresso: {tarefa.ingresso}\nDuração: {tarefa.duracao}\n'
              f'Período: {tarefa.periodo}\nPrazo relativo: {prazo}\n'
-             f'Offsets: {tarefa.instantes_relativos}\nConcluídas: {estado.conclusoes_b.get(tarefa.id, 0)}\n'
+             f'Offsets: {tarefa.instantes_relativos}\nConcluídas: {estado.conclusoes.get(tarefa.id, 0)}\n'
              f'Ativações em fila: {fila}\n')
-    for r, a in estado.atendimentos_b.items():
+    for r, a in estado.atendimentos.items():
         if r.id_tarefa == tarefa.id:
             cpu = 'fora da CPU' if a.id_cpu is None else f'CPU {a.id_cpu}'
             texto += (f'Ativação {r.ativacao}: {a.executado}/{tarefa.duracao}, '
@@ -103,11 +103,11 @@ class DialogoTarefa(tk.Toplevel):
             self.campos[campo] = entrada
         self.estado = ctk.CTkOptionMenu(self, values=[e.name for e in EstadoTarefa])
         self.estado.set(tarefa.estado_tarefa.name)
-        incluir_b = self.nova and janela.projeto_b
-        if not incluir_b:
+        incluir = self.nova and janela.projeto_b
+        if not incluir:
             ctk.CTkLabel(self, text='Estado').grid(row=6, column=0, padx=16, sticky='w')
             self.estado.grid(row=6, column=1, padx=16, pady=6)
-        linha_acoes = 10 if incluir_b else 9
+        linha_acoes = 10 if incluir else 9
         self.erro = ctk.CTkLabel(self, text='Uma edição aceita descarta o futuro.\nAGUARDANDO abandona a ocorrência e sua fila.',
                                  wraplength=370, justify='left')
         self.erro.grid(row=7, column=0, columnspan=2, padx=16, pady=12)
@@ -119,12 +119,12 @@ class DialogoTarefa(tk.Toplevel):
             self.estado.configure(state='disabled')
             self.erro.configure(text='Sugestões editáveis. A chegada deve ser no tick atual ou posterior.')
             if janela.projeto_b:
-                self._montar_campos_b()
+                self._montar_campos()
         ctk.CTkButton(self, text='Sugerir padrões', command=self.sugerir).grid(
             row=linha_acoes-1, column=0, columnspan=2, padx=16, pady=10)
         self.grab_set()
 
-    def _montar_campos_b(self):
+    def _montar_campos(self):
         self.tipo = ctk.CTkOptionMenu(self, values=list(TIPOS_B), command=self._orientar_tipo)
         self.tipo.set(TIPOS_B[0])
         ctk.CTkLabel(self, text='Tipo').grid(row=6, column=0, padx=16, sticky='w')
@@ -195,7 +195,7 @@ class DialogoTarefa(tk.Toplevel):
             alteracoes['estado_tarefa'] = estado
         return alteracoes
 
-    def _validar_tipo_b(self, alteracoes):
+    def _validar_tipo(self, alteracoes):
         if self.tipo is None or self.offsets is None:
             return
         id_ = normalizar_id(self.identificador.get())
@@ -218,7 +218,7 @@ class DialogoTarefa(tk.Toplevel):
         try:
             alteracoes = self._ler_alteracoes()
             if self.nova:
-                self._validar_tipo_b(alteracoes)
+                self._validar_tipo(alteracoes)
                 self.janela.simulacao.adicionar_tarefa(self.identificador.get(), **alteracoes)
             else:
                 self.janela.simulacao.modificar_tarefa_em_execucao(self.tarefa.id, **alteracoes)
@@ -471,7 +471,7 @@ class JanelaSimulador(ctk.CTk):
             if self.projeto_b and not eh_periodica(tarefa):
                 texto = ('Editar e Remover só estão disponíveis para tarefas periódicas.\n'
                          'Servidores e pedidos não periódicos podem ser incluídos e inspecionados.\n\n'
-                         + _formatar_detalhes_b(tarefa, self.simulacao.estado_atual))
+                         + _formatar_detalhes(tarefa, self.simulacao.estado_atual))
             else:
                 texto = _formatar_detalhes_tarefa(tarefa)
         if self.simulacao is not None:

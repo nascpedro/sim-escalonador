@@ -2,7 +2,7 @@
 from collections import Counter, deque
 import random
 
-from chegadas import registrar_chegadas_b
+from chegadas import registrar_chegadas
 from models import Atendimento
 from scheduler import chave_prioridade, escalonar
 from servidores import (
@@ -16,7 +16,7 @@ def eh_periodica(tarefa):
 
 
 def ha_trabalho(estado):
-    if estado.fila_requisicoes or estado.atendimentos_b:
+    if estado.fila_requisicoes or estado.atendimentos:
         return True
     for tarefa in estado.tarefas:
         if tarefa.periodo == 0 and tarefa.ingresso >= estado.tick:
@@ -34,13 +34,13 @@ def _evento(tipo, tick, requisicao, atendimento=None):
 
 def ativar(estado):
     tick = estado.tick
-    if estado.tick_ultimas_chegadas_b == tick:
+    if estado.tick_ultimas_chegadas == tick:
         return
     # Ingresso é da tarefa/servidor; a liberação pertence a cada requisição.
     for tarefa in estado.tarefas:
         if tarefa.ingresso == tick and not eh_periodica(tarefa):
             estado.eventos.append(dict(tipo='chegada', tick=tick, id_tarefa=tarefa.id))
-    for requisicao in registrar_chegadas_b(estado):
+    for requisicao in registrar_chegadas(estado):
         estado.eventos.append(_evento('ativacao', tick, requisicao))
 
 
@@ -54,7 +54,7 @@ def _fila_ordenada(estado, *, considerar_prazo):
         prazo = requisicao.prazo_absoluto
         return (prazo if prazo is not None else float('inf'), *fifo)
 
-    return sorted([*estado.fila_requisicoes, *estado.atendimentos_b], key=prioridade)
+    return sorted([*estado.fila_requisicoes, *estado.atendimentos], key=prioridade)
 
 
 def _selecionar_direto(estado, periodicas, sorteios):
@@ -73,7 +73,7 @@ def _selecionar_direto(estado, periodicas, sorteios):
             requisicoes.append(pedidos.popleft())
         else:
             pedido = pedidos[0]
-            chave_pedido = _chave_edf_pedido(pedido, tarefas[pedido.id_tarefa], estado.atendimentos_b)
+            chave_pedido = _chave_edf_pedido(pedido, tarefas[pedido.id_tarefa], estado.atendimentos)
             chave_periodica = chave_prioridade(prontas[0], 'EDF')
             if chave_periodica < chave_pedido:
                 escolhidas.append(prontas.popleft())
@@ -131,7 +131,7 @@ def despachar(estado, periodicas, sorteios):
 def _selecionar_com_servidores(estado, periodicas, sorteios):
     """Disputa CPU por prioridade periódica; a prioridade do pedido vale só dentro do servidor."""
     fila = _fila_ordenada(estado, considerar_prazo=True)
-    donos = {r: a.id_servidor for r, a in estado.atendimentos_b.items()}
+    donos = {r: a.id_servidor for r, a in estado.atendimentos.items()}
     com_reserva = set(donos.values())
     candidatas = list(periodicas)
     com_orcamento = {}
@@ -146,7 +146,7 @@ def _selecionar_com_servidores(estado, periodicas, sorteios):
             ids_bs.append(servidor.id)
             continue
         janela = preparar_orcamento(estado, servidor, tipo)
-        orcamento = estado.orcamentos_b[servidor.id]
+        orcamento = estado.orcamentos[servidor.id]
         candidata = candidata_periodica(servidor, orcamento, janela)
         prioridades_servidores[servidor.id] = chave_prioridade(candidata, estado.algoritmo)[0]
         if tipo == 'ss':
@@ -186,7 +186,7 @@ def _selecionar_com_servidores(estado, periodicas, sorteios):
         prioridades.extend(prioridades_servidores[s] for _, s in atribuicoes)
         menor_prioridade = max(prioridades) if len(prioridades) == len(estado.cpus) else float('inf')
         for servidor in esporadicos:
-            orcamento = estado.orcamentos_b[servidor.id]
+            orcamento = estado.orcamentos[servidor.id]
             ativo = servidor.id in em_servico or menor_prioridade <= prioridades_servidores[servidor.id]
             if not ativo:
                 orcamento.inicio_intervalo = None
@@ -195,26 +195,26 @@ def _selecionar_com_servidores(estado, periodicas, sorteios):
                 orcamento.inicio_intervalo = estado.tick
 
     fila_bs = [r for r in fila if r not in selecionadas and (r not in donos or donos[r] in ids_bs)]
-    atribuicoes.extend(selecionar_bs(ids_bs, fila_bs, estado.atendimentos_b, vagas))
+    atribuicoes.extend(selecionar_bs(ids_bs, fila_bs, estado.atendimentos, vagas))
     return escolhidas, atribuicoes
 
 
 def _alocar(estado, cpus_livres, atribuicoes):
-    anteriores = {r: a.id_cpu for r, a in estado.atendimentos_b.items() if a.id_cpu is not None}
-    for atendimento in estado.atendimentos_b.values():
+    anteriores = {r: a.id_cpu for r, a in estado.atendimentos.items() if a.id_cpu is not None}
+    for atendimento in estado.atendimentos.values():
         atendimento.id_cpu = None
     for cpu in estado.cpus:
         cpu.id_requisicao_alocada = None
     for cpu, (requisicao, servidor) in zip(cpus_livres, atribuicoes):
-        atendimento = estado.atendimentos_b.get(requisicao)
+        atendimento = estado.atendimentos.get(requisicao)
         if atendimento is None:
             estado.fila_requisicoes.remove(requisicao)
             atendimento = Atendimento(requisicao, id_servidor=servidor)
-            estado.atendimentos_b[requisicao] = atendimento
+            estado.atendimentos[requisicao] = atendimento
         atendimento.id_cpu = cpu.id_cpu
         cpu.id_requisicao_alocada = requisicao
     for requisicao, id_cpu in anteriores.items():
-        atendimento = estado.atendimentos_b[requisicao]
+        atendimento = estado.atendimentos[requisicao]
         if atendimento.id_cpu is None:
             evento = _evento('preempcao', estado.tick, requisicao, atendimento)
             estado.eventos.append(dict(evento, id_cpu=id_cpu))
@@ -227,7 +227,7 @@ def executar(estado):
         requisicao = cpu.id_requisicao_alocada
         if requisicao is None:
             continue
-        atendimento = estado.atendimentos_b[requisicao]
+        atendimento = estado.atendimentos[requisicao]
         atendimento.executado += 1
         consumos[atendimento.id_servidor] += 1
         evento = _evento('execucao', estado.tick, requisicao, atendimento)
@@ -236,20 +236,20 @@ def executar(estado):
         if atendimento.executado == tarefas[id_tarefa].duracao:
             evento = _evento('conclusao', estado.tick + 1, requisicao, atendimento)
             estado.eventos.append(dict(evento, id_cpu=cpu.id_cpu))
-            estado.conclusoes_b[id_tarefa] = estado.conclusoes_b.get(id_tarefa, 0) + 1
-            estado.prazos_perdidos_b.discard(requisicao)
-            del estado.atendimentos_b[requisicao]
+            estado.conclusoes[id_tarefa] = estado.conclusoes.get(id_tarefa, 0) + 1
+            estado.prazos_perdidos.discard(requisicao)
+            del estado.atendimentos[requisicao]
             cpu.id_requisicao_alocada = None
-    if estado.orcamentos_b:
-        servidores = [tarefas[id_] for id_ in estado.orcamentos_b]
+    if estado.orcamentos:
+        servidores = [tarefas[id_] for id_ in estado.orcamentos]
         fechar_orcamentos(estado, servidores, consumos)
 
 
 def verificar_prazos(estado):
     limite = estado.tick + 1
-    for requisicao in [*estado.fila_requisicoes, *estado.atendimentos_b]:
+    for requisicao in [*estado.fila_requisicoes, *estado.atendimentos]:
         prazo = requisicao.prazo_absoluto
-        if prazo is not None and prazo <= limite and requisicao not in estado.prazos_perdidos_b:
-            estado.prazos_perdidos_b.add(requisicao)
+        if prazo is not None and prazo <= limite and requisicao not in estado.prazos_perdidos:
+            estado.prazos_perdidos.add(requisicao)
             estado.eventos.append(_evento('perda_prazo', limite, requisicao,
-                                          estado.atendimentos_b.get(requisicao)))
+                                          estado.atendimentos.get(requisicao)))

@@ -16,7 +16,7 @@ def tipo_servidor(id_tarefa):
 def preparar_orcamento(estado, servidor, tipo):
     """Avança a política de saldo e devolve a janela usada na prioridade EDF."""
     tick = estado.tick
-    orcamento = estado.orcamentos_b.setdefault(servidor.id, OrcamentoServidor())
+    orcamento = estado.orcamentos.setdefault(servidor.id, OrcamentoServidor())
     deslocamento = (tick - servidor.ingresso) % servidor.periodo
     if tipo == 'ss':
         if tick == servidor.ingresso:
@@ -37,9 +37,9 @@ def candidata_periodica(servidor, orcamento, inicio_janela):
 
 def fechar_orcamentos(estado, servidores, consumos):
     """Debita só o trabalho executado; PS descarta a sobra sem pedidos elegíveis."""
-    reservados = {a.id_servidor for a in estado.atendimentos_b.values()}
+    reservados = {a.id_servidor for a in estado.atendimentos.values()}
     for servidor in servidores:
-        orcamento = estado.orcamentos_b.get(servidor.id)
+        orcamento = estado.orcamentos.get(servidor.id)
         if orcamento is None:
             continue
         consumo = consumos[servidor.id]

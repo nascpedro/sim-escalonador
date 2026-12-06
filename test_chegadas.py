@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from chegadas import registrar_chegadas_b
+from chegadas import registrar_chegadas
 from parser import carregar_configuracao_b
 
 
@@ -37,7 +37,7 @@ class TestChegadasB(unittest.TestCase):
         for tick in range(16):
             with self.subTest(tick=tick):
                 estado.tick = tick
-                registrar_chegadas_b(estado)
+                registrar_chegadas(estado)
                 fila = self.observar_fila(estado)
                 self.assertEqual(fila[:len(acumuladas)], acumuladas)
                 self.assertCountEqual(fila[len(acumuladas):], esperadas.get(tick, []))
@@ -49,40 +49,40 @@ class TestChegadasB(unittest.TestCase):
         estado = self.carregar(f'1;2DD4BF;4;1;-5;3;{lista}\n')
         for tick in range(505):
             estado.tick = tick
-            registrar_chegadas_b(estado)
+            registrar_chegadas(estado)
         self.assertEqual(self.observar_fila(estado), [(1, 4 + x, 7 + x) for x in offsets])
         outro = self.carregar(f'1;2DD4BF;4;1;-5;3;{lista}\n')
         outro.tick = 14
-        registrar_chegadas_b(outro)
+        registrar_chegadas(outro)
         self.assertEqual(self.observar_fila(outro), [(1, 14, 17)])
 
     def test_repetir_tick_nao_duplica_nem_recoloca_requisicao_retirada(self):
         estado = self.carregar('1;2DD4BF;5;1;-2;4;0,2\n')
         estado.tick = 5
-        registrar_chegadas_b(estado)
-        registrar_chegadas_b(estado)
+        registrar_chegadas(estado)
+        registrar_chegadas(estado)
         self.assertEqual(self.observar_fila(estado), [(1, 5, 9)])
         estado.fila_requisicoes.pop(0)
-        registrar_chegadas_b(estado)
+        registrar_chegadas(estado)
         self.assertEqual(self.observar_fila(estado), [])
         estado.tick = 7
-        registrar_chegadas_b(estado)
+        registrar_chegadas(estado)
         self.assertEqual(self.observar_fila(estado), [(1, 7, 11)])
 
     def test_fila_e_marcador_acompanham_snapshot_sem_vazar(self):
         estado = self.carregar('1;2DD4BF;5;1;-2;4;0,2\n')
         estado.tick = 5
         copia = deepcopy(estado)
-        registrar_chegadas_b(copia)
+        registrar_chegadas(copia)
         self.assertEqual(self.observar_fila(estado), [])
-        registrar_chegadas_b(estado)
+        registrar_chegadas(estado)
         self.assertEqual(self.observar_fila(estado), [(1, 5, 9)])
         sucessor = deepcopy(copia)
         sucessor.fila_requisicoes.clear()
-        registrar_chegadas_b(sucessor)
+        registrar_chegadas(sucessor)
         self.assertEqual(self.observar_fila(sucessor), [])
         sucessor.tick = 7
-        registrar_chegadas_b(sucessor)
+        registrar_chegadas(sucessor)
         self.assertEqual(self.observar_fila(sucessor), [(1, 7, 11)])
         self.assertEqual(self.observar_fila(copia), [(1, 5, 9)])
         self.assertEqual(copia.tick, 5)

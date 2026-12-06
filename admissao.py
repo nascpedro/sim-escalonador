@@ -8,6 +8,13 @@ from validacao import (LIMITE_INSTANCIAS_ESPORADICAS, validar_algoritmo, validar
                        validar_intervalos_esporadicos)
 
 
+class ErroAdmissao(ValueError):
+    """Identifica o registro recusado, ou a configuração toda quando não há ID."""
+    def __init__(self, motivo, id_tarefa=None):
+        super().__init__(motivo)
+        self.id_tarefa = id_tarefa
+
+
 def validar_admissao(estado, algoritmo):
     """Valida a configuração candidata e conta apenas fluxos com taxa reservada."""
     algoritmo = validar_algoritmo(algoritmo)
@@ -23,7 +30,10 @@ def validar_admissao(estado, algoritmo):
             raise ValueError(f'ID duplicado na admissão: {tarefa.id!r}.')
         ids.add(tarefa.id)
         tipo = tipo_servidor(tarefa.id)
-        _validar_registro(tarefa, tipo, servidores, cpus)
+        try:
+            _validar_registro(tarefa, tipo, servidores, cpus)
+        except ValueError as erro:
+            raise ErroAdmissao(str(erro), tarefa.id) from erro
         if tipo in ('ps', 'ds', 'ss') or (
                 tipo is None and tarefa.periodo > 0 and tarefa.estado_tarefa != EstadoTarefa.FINALIZADA):
             taxas.append(Fraction(tarefa.duracao, tarefa.periodo))
@@ -39,7 +49,7 @@ def validar_admissao(estado, algoritmo):
         except ValueError:
             # Os campos cabem em decimal, mas a fração reduzida da soma pode não caber.
             detalhe = '(fração omitida: excede o limite de conversão decimal)'
-        raise ValueError(f'Admissão {algoritmo}: utilização {detalhe} excede o teto '
+        raise ErroAdmissao(f'Admissão {algoritmo}: utilização {detalhe} excede o teto '
                          f'{teto:.6g}{aproximado} para {cpus} {unidade} (n={n} fluxos com taxa).')
 
 

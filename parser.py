@@ -1,6 +1,8 @@
 """Leitura dos arquivos de configuração dos Projetos A e B, sem interface gráfica."""
 
-from models import Cpu, EstadoSimulacao, TCB, normalizar_id
+from pathlib import Path
+
+from models import Cpu, EstadoSimulacao, TCB, normalizar_id, validar_caracteres_id
 import padroes
 from servidores import tipo_servidor
 from validacao import (LIMITE_INSTANCIAS_ESPORADICAS, normalizar_cor, validar_algoritmo,
@@ -17,12 +19,12 @@ def carregar_configuracao(caminho):
     return _carregar_configuracao(caminho, projeto_b=False)
 
 
-def carregar_configuracao_b(caminho):
+def carregar_configuracao_b(caminho, *, linhas=None):
     """Lê os registros B; o motor opt-in decide a admissão da carga inicial."""
-    return _carregar_configuracao(caminho, projeto_b=True)
+    return _carregar_configuracao(caminho, projeto_b=True, linhas=linhas)
 
 
-def _carregar_configuracao(caminho, *, projeto_b):
+def _carregar_configuracao(caminho, *, projeto_b, linhas=None):
     registros, quantidade_linhas = _ler_registros(caminho)
     if not registros:
         raise ValueError('Linha 1: cabeçalho ausente.')
@@ -33,22 +35,34 @@ def _carregar_configuracao(caminho, *, projeto_b):
         raise ValueError(f'Linha {quantidade_linhas + 1}: esperado pelo menos um registro de tarefa.')
     tarefas = _ler_tarefas(registros[1:], avisos, projeto_b=projeto_b)
     estado = EstadoSimulacao(0, tarefas, [Cpu(i) for i in range(quantidade_cpus)], quantum)
+    if linhas is not None:  # O parser B inclui exatamente um TCB por registro válido.
+        linhas.update((t.id, registro[0]) for t, registro in zip(tarefas, registros[1:]))
+        linhas[None] = linha  # Cabeçalho: referência para o teste global de utilização.
     return estado, algoritmo, avisos
 
 
 def _ler_registros(caminho):
     """Lê UTF-8 e mantém números físicos das linhas, ignorando apenas as vazias."""
     try:
-        with open(caminho, encoding="utf-8-sig") as arquivo:
+        with open(caminho, encoding='utf-8-sig') as arquivo:
             linhas = arquivo.readlines()
     except OSError as erro:
         raise OSError(erro.errno, f"Não foi possível ler {caminho}: {erro.strerror}", erro.filename) from erro
     except UnicodeDecodeError as erro:
-        raise ValueError(f"Não foi possível decodificar {caminho} como UTF-8: {erro}") from erro
+        # O offset do leitor de texto pode ser relativo a um bloco do arquivo.
+        contexto = 'Linha indisponível'
+        try:
+            Path(caminho).read_bytes().decode('utf-8-sig')
+        except UnicodeDecodeError as completo:
+            cr, lf = bytes([13]), bytes([10])
+            prefixo = completo.object[:completo.start].replace(cr + lf, lf).replace(cr, lf)
+            contexto = f'Linha {prefixo.count(lf) + 1}'
+        except OSError:
+            pass  # O arquivo mudou entre a leitura e o diagnóstico.
+        raise ValueError(f"{contexto}: não foi possível decodificar como UTF-8: {erro}") from erro
     registros = []
     for numero, texto in enumerate(linhas, 1):
-        texto = texto.strip()
-        if texto:
+        if texto.strip():
             registros.append((numero, texto))
     return registros, len(linhas)
 
@@ -137,37 +151,53 @@ def _ler_instantes_relativos(texto, periodo, linha):
             f"Linha {linha}: lista esporádica vazia; informe, por exemplo, 0 "
             "(primeira ocorrência no ingresso)."
         )
+    contexto = f'Linha {linha}'
+    instantes = converter_offsets(texto, contexto=contexto)
+    try:
+        validar_intervalos_esporadicos(instantes, abs(periodo))
+    except ValueError as erro:
+        raise ValueError(f"{contexto}: {erro}") from erro
+    return instantes
+
+
+def converter_offsets(texto, *, contexto='Campo offsets'):
+    """Converte a mesma notação no arquivo e na inclusão manual."""
+    if not texto.strip():
+        return []
     tokens = texto.split(',')
     limite = LIMITE_INSTANCIAS_ESPORADICAS
     if len(tokens) > limite:
         raise ValueError(
-            f"Linha {linha}: lista esporádica com {len(tokens)} entradas; reduza para até {limite}."
+            f"{contexto}: lista esporádica com {len(tokens)} entradas; reduza para até {limite}."
         )
     instantes = []
     for posicao, token in enumerate(tokens, 1):
         token = token.strip()
         if not (token.isascii() and token.isdecimal()):
             raise ValueError(
-                f"Linha {linha}: o instante na posição {posicao} deve ser um inteiro não negativo; "
+                f"{contexto}: o instante na posição {posicao} deve ser um inteiro não negativo; "
                 "use apenas dígitos, como 0, e separe os instantes por vírgula."
             )
         try:
             instantes.append(int(token))
         except ValueError as erro:
             raise ValueError(
-                f"Linha {linha}: o instante na posição {posicao} tem dígitos demais; "
+                f"{contexto}: o instante na posição {posicao} tem dígitos demais; "
                 "informe um valor com menos dígitos."
             ) from erro
-    try:
-        validar_intervalos_esporadicos(instantes, abs(periodo))
-    except ValueError as erro:
-        raise ValueError(f"Linha {linha}: {erro}") from erro
     return instantes
 
 
 def _campos(texto, quantidade, linha):
     """Separa campos, removendo apenas um terminador opcional extra."""
-    campos = [campo.strip() for campo in texto.split(";")]
+    brutos = texto.split(';')
+    if quantidade == 7:
+        # Verifica o ID antes de strip(): um controle nas bordas não é um padrão vazio.
+        try:
+            validar_caracteres_id(brutos[0])
+        except ValueError as erro:
+            raise ValueError(f'Linha {linha}: {erro}') from erro
+    campos = [campo.strip() for campo in brutos]
     # A lista de eventos vazia também pode vir sem o ';' final.
     if quantidade == 7 and len(campos) == 6:
         campos.append("")

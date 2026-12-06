@@ -2,7 +2,7 @@
 from collections import Counter, deque
 import random
 
-from chegadas_b import registrar_chegadas_b
+from chegadas import registrar_chegadas_b
 from models import Atendimento
 from scheduler import chave_prioridade, escalonar
 from servidores import (
@@ -135,6 +135,8 @@ def _selecionar_com_servidores(estado, periodicas, sorteios):
     com_reserva = set(donos.values())
     candidatas = list(periodicas)
     com_orcamento = {}
+    prioridades_servidores = {}
+    esporadicos = []
     ids_bs = []
     for servidor in estado.tarefas:
         tipo = tipo_servidor(servidor.id)
@@ -145,8 +147,12 @@ def _selecionar_com_servidores(estado, periodicas, sorteios):
             continue
         janela = preparar_orcamento(estado, servidor, tipo)
         orcamento = estado.orcamentos_b[servidor.id]
+        candidata = candidata_periodica(servidor, orcamento, janela)
+        prioridades_servidores[servidor.id] = chave_prioridade(candidata, estado.algoritmo)[0]
+        if tipo == 'ss':
+            esporadicos.append(servidor)
         if orcamento.saldo and (estado.fila_requisicoes or servidor.id in com_reserva):
-            candidatas.append(candidata_periodica(servidor, orcamento, janela))
+            candidatas.append(candidata)
             com_orcamento[servidor.id] = orcamento.saldo
 
     vagas = len(estado.cpus)
@@ -172,6 +178,21 @@ def _selecionar_com_servidores(estado, periodicas, sorteios):
             limite -= 1
             if not limite:
                 break
+
+    # O BS usa apenas folgas, abaixo de qualquer prioridade reservada.
+    if esporadicos:
+        prioridades = [chave_prioridade(t, estado.algoritmo)[0] for t in escolhidas]
+        em_servico = {servidor for _, servidor in atribuicoes}
+        prioridades.extend(prioridades_servidores[s] for _, s in atribuicoes)
+        menor_prioridade = max(prioridades) if len(prioridades) == len(estado.cpus) else float('inf')
+        for servidor in esporadicos:
+            orcamento = estado.orcamentos_b[servidor.id]
+            ativo = servidor.id in em_servico or menor_prioridade <= prioridades_servidores[servidor.id]
+            if not ativo:
+                orcamento.inicio_intervalo = None
+            elif (orcamento.inicio_intervalo is None or
+                  estado.tick >= orcamento.inicio_intervalo + servidor.periodo):
+                orcamento.inicio_intervalo = estado.tick
 
     fila_bs = [r for r in fila if r not in selecionadas and (r not in donos or donos[r] in ids_bs)]
     atribuicoes.extend(selecionar_bs(ids_bs, fila_bs, estado.atendimentos_b, vagas))

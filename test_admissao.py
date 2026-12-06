@@ -9,7 +9,7 @@ from unittest.mock import patch
 
 from engine import Simulacao
 from parser import carregar_configuracao, carregar_configuracao_b
-from test_motor_b import eventos, simular, tarefa
+from test_motor import eventos, simular, tarefa
 
 
 CENARIO_PROFESSOR = ('EDF;2;{}\n'

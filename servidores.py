@@ -47,8 +47,8 @@ def fechar_orcamentos(estado, servidores, consumos):
         orcamento.saldo -= consumo
         tipo = tipo_servidor(servidor.id)
         if tipo == 'ss' and consumo:
-            # Um lançamento por tick: consumo já é a soma de todas as CPUs.
-            orcamento.reposicoes[estado.tick + servidor.periodo] = consumo
+            vencimento = orcamento.inicio_intervalo + servidor.periodo
+            orcamento.reposicoes[vencimento] = orcamento.reposicoes.get(vencimento, 0) + consumo
         elif tipo == 'ps' and not estado.fila_requisicoes and servidor.id not in reservados:
             orcamento.saldo = 0
 

@@ -8,7 +8,7 @@ import copy
 
 from admissao import validar_admissao
 from models import Cpu, EstadoSimulacao, EstadoTarefa, Ocorrencia, TCB, normalizar_id
-import motor_b
+import motor
 import padroes
 from scheduler import escalonar
 from validacao import normalizar_cor, validar_algoritmo, validar_inteiro
@@ -44,7 +44,7 @@ class Simulacao:
         estado = self.estado_atual
         periodicas_concluidas = all(t.estado_tarefa == EstadoTarefa.FINALIZADA
                                     for t in self._tarefas_periodicas(estado))
-        return periodicas_concluidas and (not self.projeto_b or not motor_b.ha_trabalho(estado))
+        return periodicas_concluidas and (not self.projeto_b or not motor.ha_trabalho(estado))
 
     def avancar(self, passos: int = 1) -> None:
         for _ in range(passos):
@@ -196,7 +196,7 @@ class Simulacao:
         self._aplicar_edicao_tarefa(indice, nova, cpu)
 
     def _validar_intervencao_b(self, tarefa):
-        if self.projeto_b and not motor_b.eh_periodica(tarefa):
+        if self.projeto_b and not motor.eh_periodica(tarefa):
             raise ValueError('Editar ou remover servidores ou tarefas não periódicas não é suportado.')
 
     def _indice_tarefa(self, id_tarefa):
@@ -299,12 +299,12 @@ class Simulacao:
         estado.eventos = []
         self._ativar_tarefas(estado)
         if self.projeto_b:
-            motor_b.ativar(estado)
+            motor.ativar(estado)
         self._despachar(estado)
         self._executar_tarefas(estado)
         if self.projeto_b:
-            motor_b.executar(estado)
-            motor_b.verificar_prazos(estado)
+            motor.executar(estado)
+            motor.verificar_prazos(estado)
         self._verificar_prazos(estado)
         estado.tick += 1
         return estado
@@ -315,7 +315,7 @@ class Simulacao:
 
     def _tarefas_periodicas(self, estado):
         if self.projeto_b:
-            return [t for t in estado.tarefas if motor_b.eh_periodica(t)]
+            return [t for t in estado.tarefas if motor.eh_periodica(t)]
         return estado.tarefas
 
     def _total_ocorrencias_admitidas(self, tarefa):
@@ -349,7 +349,7 @@ class Simulacao:
         sorteios = []
         # Consultar a política antes de apagar quem estava executando (desempate).
         if self.projeto_b:
-            ordenadas = motor_b.despachar(estado, candidatas, sorteios)
+            ordenadas = motor.despachar(estado, candidatas, sorteios)
         else:
             ordenadas = escalonar(candidatas, estado.algoritmo, sorteios)
         ids_selecionadas = [t.id for t in ordenadas[:len(estado.cpus)]]

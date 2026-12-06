@@ -4,7 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from chegadas_b import registrar_chegadas_b
+from chegadas import registrar_chegadas_b
 from parser import carregar_configuracao_b
 
 

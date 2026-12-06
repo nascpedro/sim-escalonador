@@ -2,11 +2,24 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 
 
+def validar_caracteres_id(texto):
+    """Recusa caracteres que não podem ser representados no texto do SVG (XML 1.0)."""
+    for caractere in texto:
+        codigo = ord(caractere)
+        if ((codigo < 0x20 and caractere not in '\t\n\r')
+                or 0xD800 <= codigo <= 0xDFFF or codigo in (0xFFFE, 0xFFFF)):
+            raise ValueError(f'ID da tarefa contém o caractere U+{codigo:04X}, inválido em XML.')
+
+
 def normalizar_id(valor):
     """Mesma identidade no arquivo e na inclusão manual: 01 = 1; Tarefa = tarefa."""
-    if type(valor) not in (int, str) or not str(valor).strip():
+    if type(valor) not in (int, str):
         raise ValueError('id da tarefa não pode ser vazio e deve ser inteiro ou texto.')
-    texto = str(valor).strip()
+    texto = str(valor)
+    validar_caracteres_id(texto)
+    texto = texto.strip()
+    if not texto:
+        raise ValueError('id da tarefa não pode ser vazio e deve ser inteiro ou texto.')
     try:
         return int(texto)
     except ValueError:
@@ -43,6 +56,7 @@ class OrcamentoServidor:
     """Saldo compartilhado entre CPUs e evolução de um único servidor no histórico."""
     saldo: int = 0
     reposicoes: dict[int, int] = field(default_factory=dict)
+    inicio_intervalo: int | None = None
     executou: bool = False  # Algum pedido usou o servidor no intervalo anterior.
 
 #Definições das classes representando dados a serem usados na simulação (TCB, CPU, Estado/Snapshot)

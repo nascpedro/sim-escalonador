@@ -6,7 +6,7 @@ from unittest.mock import patch
 from engine import Simulacao
 from models import EstadoTarefa
 from parser import carregar_configuracao_b
-from test_motor_b import eventos, execucoes, simular, tarefa
+from test_motor import eventos, execucoes, simular, tarefa
 
 
 class TestJanelas(unittest.TestCase):
@@ -62,32 +62,58 @@ class TestJanelas(unittest.TestCase):
 
 
 class TestSporadicServer(unittest.TestCase):
-    def test_orcamento_global_consumido_e_reposto_em_parcelas_por_tick(self):
+    def test_intervalo_comeca_antes_do_pedido_e_renova_sob_carga_continua(self):
+        sim = simular(tarefa('p', 0, 1, 3, 3), tarefa('ss01', 0, 2, 6, 6),
+                      tarefa('q', 1, 8, 0, 0), algoritmo='RM')
+        sim.avancar(7)
+        self.assertEqual(sim.historico[2].orcamentos_b['ss01'].reposicoes, {6: 1})
+        self.assertEqual(sim.historico[7].orcamentos_b['ss01'].saldo, 2)
+
+        # Com C=P, a servidora pode ocupar a CPU em ambos os lados da reposição.
+        sim = simular(tarefa('ss01', 0, 2, 2, 2), tarefa('q', 0, 6, 0, 0))
+        final = sim.executar_completa()
+        self.assertEqual([t for t, _, _, _ in execucoes(sim)], list(range(6)))
+        self.assertEqual(final.orcamentos_b['ss01'].reposicoes, {6: 2})
+
+    def test_figura_217_preempcao_preserva_intervalo_ativo(self):
+        # Um tick representa meia unidade. A figura excede o teto suficiente do RM.
+        with patch('engine.validar_admissao'):
+            sim = simular(tarefa('a', 0, 2, 10, 10), tarefa('b', 0, 12, 28, 28),
+                          tarefa('ss01', 0, 5, 20, 20), tarefa('c', 9, 2, 0, 0),
+                          tarefa('d', 16, 2, 0, 0), algoritmo='RM')
+        sim.avancar(37)
+        self.assertEqual([(t, pedido) for t, pedido, _, _ in execucoes(sim)],
+                         [(9, 'c'), (12, 'c'), (16, 'd'), (17, 'd')])
+        self.assertEqual(sim.historico[18].orcamentos_b['ss01'].reposicoes, {29: 2, 36: 2})
+        self.assertEqual([sim.historico[t].orcamentos_b['ss01'].saldo for t in (29, 30, 36, 37)],
+                         [1, 3, 3, 5])
+
+    def test_orcamento_global_reposto_por_intervalo_ativo(self):
         sim = simular(tarefa('ss01', 0, 5, 10, 10), tarefa('a', 5, 4, 0, 0),
                       tarefa('b', 5, 4, 0, 0), tarefa('futura', 18, 1, 0, 0), cpus=2)
         sim.avancar(8)
         antes = sim.estado_atual.orcamentos_b['ss01']
-        self.assertEqual((antes.saldo, antes.reposicoes), (0, {15: 2, 16: 2, 17: 1}))
+        self.assertEqual((antes.saldo, antes.reposicoes), (0, {15: 5}))
         sim.avancar(7)
         esperando = sim.estado_atual.orcamentos_b['ss01']
         self.assertEqual((esperando.saldo, esperando.reposicoes), (0, antes.reposicoes))
         self.assertFalse(esperando.executou)
         sim.avancar()
         em16 = sim.estado_atual.orcamentos_b['ss01']
-        self.assertEqual((em16.saldo, em16.reposicoes), (0, {16: 2, 17: 1, 25: 2}))
+        self.assertEqual((em16.saldo, em16.reposicoes), (3, {25: 2}))
         sim.avancar()
         em17 = sim.estado_atual.orcamentos_b['ss01']
-        self.assertEqual((em17.saldo, em17.reposicoes), (1, {17: 1, 25: 2, 26: 1}))
+        self.assertEqual((em17.saldo, em17.reposicoes), (2, {25: 3}))
         sim.avancar()
         em18 = sim.estado_atual.orcamentos_b['ss01']
-        self.assertEqual((em18.saldo, em18.reposicoes), (2, {25: 2, 26: 1}))
+        self.assertEqual((em18.saldo, em18.reposicoes), (2, {25: 3}))
         final = sim.executar_completa()
         self.assertEqual(execucoes(sim), [(5, 'a', 'ss01', 0), (5, 'b', 'ss01', 1),
             (6, 'a', 'ss01', 0), (6, 'b', 'ss01', 1), (7, 'a', 'ss01', 0),
             (15, 'a', 'ss01', 0), (15, 'b', 'ss01', 1), (16, 'b', 'ss01', 0),
             (18, 'futura', 'ss01', 0)])
         self.assertEqual((final.tick, final.conclusoes_b), (19, {'a': 1, 'b': 1, 'futura': 1}))
-        self.assertEqual((antes.saldo, antes.reposicoes), (0, {15: 2, 16: 2, 17: 1}))
+        self.assertEqual((antes.saldo, antes.reposicoes), (0, {15: 5}))
         for estado in sim.historico[1:]:
             orcamento = estado.orcamentos_b['ss01']
             self.assertGreaterEqual(orcamento.saldo, 0)
@@ -169,7 +195,7 @@ class TestIntegracaoServidores(unittest.TestCase):
         self.assertIsNot(sim.estado_atual, anterior)
         self.assertEqual(anterior.tarefas[1].estado_tarefa, EstadoTarefa.AGUARDANDO)
         self.assertEqual(sim.estado_atual.orcamentos_b, anterior.orcamentos_b)
-        self.assertEqual(anterior.orcamentos_b['ss01'].reposicoes, {20: 1, 22: 1})
+        self.assertEqual(anterior.orcamentos_b['ss01'].reposicoes, {20: 2})
         self.assertEqual(next(iter(anterior.atendimentos_b.values())).id_cpu, 0)
 
     def test_parser_b_aceita_servidores_e_motor_termina_sem_ativacao_artificial(self):

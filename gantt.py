@@ -9,6 +9,7 @@ from pathlib import Path
 import drawsvg as draw
 
 from linha_tempo import coletar_intervalos
+from servidores import tipo_servidor
 
 
 # Nome, cor e deslocamento a partir do topo da barra. Os eventos ficam junto
@@ -26,6 +27,7 @@ EVENTOS = {
 }
 
 ALTURA_BARRA = 20
+ALTURA_SERVIDOR = 5
 PASSO_CPU = 30
 PASSO_TAREFA = 44
 
@@ -101,25 +103,49 @@ def preparar_gantt(simulacao):
     cpus = list(dict.fromkeys(c.id_cpu for s in estados for c in s.cpus))
     eventos = [e for s in estados for e in s.eventos
                if e['tipo'] in EVENTOS and 0 <= e['tick'] <= fim]
-    return fim, ids, cpus, eventos, coletar_intervalos(estados, eventos, fim)
+    tipos_b = {}
+    if simulacao.projeto_b:
+        for estado in estados:
+            for tarefa in estado.tarefas:
+                if tipo_servidor(tarefa.id):
+                    tipos_b[tarefa.id] = 'Servidor'
+                elif tarefa.periodo <= 0:
+                    tipos_b[tarefa.id] = 'Esporádica' if tarefa.periodo < 0 else 'Aperiódica'
+    grupos = coletar_intervalos(estados, eventos, fim, tipos_b)
+    return fim, ids, cpus, eventos, grupos, tipos_b
 
 
 def geometria_gantt(dados):
     """CPUs no topo; tarefas compactas, em ordem decrescente, perto do eixo X."""
-    _, ids, cpus, _, _ = dados
+    _, ids, cpus, _, grupos, _ = dados
     linhas_cpu = {cpu: 50 + i * PASSO_CPU for i, cpu in enumerate(cpus)}
-    topo_tarefas = 50 + len(cpus) * PASSO_CPU + 26
-    linhas = {id_: topo_tarefas + i * PASSO_TAREFA for i, id_ in enumerate(ids)}
-    eixo = topo_tarefas + len(ids) * PASSO_TAREFA + 8
-    return linhas_cpu, linhas, eixo
+    cpus_usadas = {}
+    for _, id_, cpu, _, vinculo in grupos:
+        if vinculo is not None:
+            cpus_usadas.setdefault(id_, set()).add(cpu)
+            servidor = vinculo[1]
+            if servidor is not None:
+                cpus_usadas.setdefault(servidor, set()).add(cpu)
+    linhas, sublinhas = {}, {}
+    y = 50 + len(cpus) * PASSO_CPU + 26
+    for id_ in ids:
+        linhas[id_] = y
+        for indice, cpu in enumerate(sorted(cpus_usadas.get(id_, ()))):
+            sublinhas[id_, cpu] = y + indice * PASSO_CPU
+        y += PASSO_TAREFA + max(0, len(cpus_usadas.get(id_, ())) - 1) * PASSO_CPU
+    return linhas_cpu, linhas, sublinhas, y+8
 
 
 def tamanho_gantt(dados, escala=24):
-    fim, ids, _, _, _ = dados
+    fim, ids, cpus, _, _, tipos_b = dados
     margem = max(120, max((len(str(id_)) * 9 + 75 for id_ in ids), default=120))
+    if tipos_b:
+        largura_cpu = max((len(str(cpu)) for cpu in cpus), default=1)
+        margem = max(margem, max((len(tipo) + len(str(id_)) + largura_cpu + 8) * 9
+                                 for id_, tipo in tipos_b.items()))
     largura = max(margem + 810, margem + max(1, fim) * escala + 30)
-    _, _, eixo = geometria_gantt(dados)
-    return largura, eixo + 190, margem
+    _, _, _, eixo = geometria_gantt(dados)
+    return largura, eixo + (215 if tipos_b else 190), margem
 
 
 def cor_texto(cor):
@@ -130,12 +156,16 @@ def cor_texto(cor):
 
 def desenhar_rotulos(dados, destino):
     """A GUI usa outro Canvas para manter esta coluna fixa durante a rolagem."""
-    linhas_cpu, linhas, _ = geometria_gantt(dados)
+    linhas_cpu, linhas, sublinhas, _ = geometria_gantt(dados)
+    _, _, margem = tamanho_gantt(dados)
+    tipos_b = dados[5]
     destino.texto(12, 20, 'Recurso')
     for cpu, y in linhas_cpu.items():
         destino.texto(12, y+10, f'CPU {cpu}')
     for id_, y in linhas.items():
-        destino.texto(12, y+10, f'Tarefa {id_}')
+        destino.texto(12, y+10, f'{tipos_b.get(id_, "Tarefa")} {id_}')
+    for (_, cpu), y in sublinhas.items():
+        destino.texto(margem-30, y+10, f'CPU {cpu}', centro=True)
 
 
 def marcador(destino, tipo, x, y, cor):
@@ -184,9 +214,9 @@ def _desenhar_eixo_tempo(destino, fim, margem, eixo_x, escala):
         destino.texto(x, eixo_x+17, tick, centro=True)
 
 
-def _desenhar_barras(destino, grupos, linhas_cpu, linhas, margem, escala):
-    for (tipo, id_, cpu, cor), trechos in grupos.items():
-        y = linhas_cpu[cpu] if tipo == 'cpu_desligada' else linhas[id_]
+def _desenhar_barras(destino, grupos, linhas_cpu, linhas, sublinhas, margem, escala):
+    for (tipo, id_, cpu, cor, vinculo), trechos in grupos.items():
+        y = linhas_cpu[cpu] if tipo == 'cpu_desligada' else sublinhas.get((id_, cpu), linhas[id_])
         textura = 'ociosa' if tipo == 'cpu_desligada' else tipo == 'suspensa'
         for a, b in trechos:
             x, comprimento = margem + a*escala, (b-a)*escala
@@ -196,23 +226,40 @@ def _desenhar_barras(destino, grupos, linhas_cpu, linhas, margem, escala):
                 # A faixa da tarefa mostra a CPU; a faixa da CPU mostra a tarefa.
                 if comprimento >= 18:
                     destino.texto(x+comprimento/2, y+10, cpu, cor=cor_texto(cor), centro=True)
-                destino.retangulo(x, linhas_cpu[cpu], comprimento, ALTURA_BARRA, cor)
-                rotulo = f'T{id_}'
+                y_cpu = linhas_cpu[cpu]
+                destino.retangulo(x, y_cpu, comprimento, ALTURA_BARRA, cor)
+                servidor = None if vinculo is None else vinculo[1]
+                if vinculo is not None and servidor is not None:
+                    _desenhar_faixas_servico(destino, x, comprimento, y_cpu,
+                        sublinhas[servidor, cpu], cor, vinculo[2])
+                rotulo = f'T{id_}' if vinculo is None else f'{id_}@{vinculo[0]}'
                 if comprimento >= len(rotulo)*9+8:
-                    destino.texto(x+comprimento/2, linhas_cpu[cpu]+10, rotulo,
+                    destino.texto(x+comprimento/2, y_cpu+(12 if servidor is not None else 10), rotulo,
                                   cor=cor_texto(cor), centro=True)
 
 
-def _desenhar_eventos(destino, eventos, linhas, margem, escala):
+def _desenhar_faixas_servico(destino, x, largura, y_cpu, y_servidor, cor_pedido, cor_servidor):
+    """Na CPU, a barra do pedido recebe uma faixa do servidor; na linha dele, o inverso."""
+    destino.retangulo(x, y_cpu, largura, ALTURA_SERVIDOR, cor_servidor)
+    destino.retangulo(x, y_servidor, largura, ALTURA_BARRA, cor_servidor)
+    destino.retangulo(x, y_servidor+ALTURA_BARRA-ALTURA_SERVIDOR, largura, ALTURA_SERVIDOR, cor_pedido)
+
+
+def _desenhar_eventos(destino, eventos, linhas, sublinhas, margem, escala):
     for evento in eventos:
         tipo = evento['tipo']
         _, cor, deslocamento = EVENTOS[tipo]
         escolhidas = evento.get('selecionadas', []) if tipo == 'sorteio' else [evento['id_tarefa']]
         for id_ in escolhidas:
-            marcador(destino, tipo, margem+evento['tick']*escala, linhas[id_]+deslocamento, cor)
+            sublinha = sublinhas.get((id_, evento.get('id_cpu')))
+            y = linhas[id_] + deslocamento
+            if sublinha is not None:
+                # O triângulo de conclusão cabe entre a barra e a próxima CPU.
+                y = sublinha + (ALTURA_BARRA + 4 if tipo == 'conclusao' else deslocamento)
+            marcador(destino, tipo, margem+evento['tick']*escala, y, cor)
 
 
-def _desenhar_legenda(destino, margem, eixo_x):
+def _desenhar_legenda(destino, margem, eixo_x, tem_b):
     base = eixo_x+48
     destino.texto(margem, base, 'Blocos: CPU mostra tarefa; tarefa mostra o número da CPU.')
     estilos = [('Execução', '#7faacb', False), ('Pronta (só contorno)', '', False),
@@ -221,23 +268,31 @@ def _desenhar_legenda(destino, margem, eixo_x):
         x, y = margem+12+(i % 3)*260, base+26+(i//3)*24
         destino.retangulo(x-12, y-8, 23, 16, cor, textura)
         destino.texto(x+21, y, nome)
+    if tem_b:
+        x, y = margem+272, base+50
+        destino.retangulo(x-12, y-8, 23, 16, '#7faacb')
+        destino.retangulo(x-12, y-8, 23, ALTURA_SERVIDOR, '#526171')
+        destino.texto(x+21, y, 'Servidor em serviço (faixa)')
+        destino.texto(margem, base+76,
+            'CPU: pedido com faixa superior do servidor. Linha do servidor: faixa inferior do pedido.')
     for i, (tipo, (nome, cor, _)) in enumerate(EVENTOS.items()):
-        x, y = margem+12+(i % 3)*260, base+78+(i//3)*24
+        x, y = margem+12+(i % 3)*260, base+(102 if tem_b else 78)+(i//3)*24
         marcador(destino, tipo, x, y, cor)
         destino.texto(x+21, y, nome)
 
 
-def desenhar_gantt(dados, destino, algoritmo, escala=24):
+def desenhar_gantt(dados, destino, algoritmo, escala=24, *, incluir_rotulos=True):
     """O mesmo desenho para tela e SVG; rótulos de CPU não alteram sua numeração."""
-    fim, ids, cpus, eventos, grupos = dados
+    fim, _, _, eventos, grupos, tipos_b = dados
     largura, altura, margem = tamanho_gantt(dados, escala)
-    linhas_cpu, linhas, eixo_x = geometria_gantt(dados)
+    linhas_cpu, linhas, sublinhas, eixo_x = geometria_gantt(dados)
     destino.texto(margem, 20, f'Gantt · {algoritmo} · 0 a {fim} ticks')
     _desenhar_eixo_tempo(destino, fim, margem, eixo_x, escala)
-    desenhar_rotulos(dados, destino)
-    _desenhar_barras(destino, grupos, linhas_cpu, linhas, margem, escala)
-    _desenhar_eventos(destino, eventos, linhas, margem, escala)
-    _desenhar_legenda(destino, margem, eixo_x)
+    if incluir_rotulos:
+        desenhar_rotulos(dados, destino)
+    _desenhar_barras(destino, grupos, linhas_cpu, linhas, sublinhas, margem, escala)
+    _desenhar_eventos(destino, eventos, linhas, sublinhas, margem, escala)
+    _desenhar_legenda(destino, margem, eixo_x, bool(tipos_b))
     return largura, altura
 
 

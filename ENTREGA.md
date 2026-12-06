@@ -8,9 +8,9 @@ A pasta atual para seleção no Moodle é `entrega/Moodle_Projeto_B/`, relativa 
 
 O pacote inclui o executável Windows x64, 14 módulos Python, o recurso `ociosa.xbm`, o README, as decisões e as entradas `misto-b.txt` e `exemplo_edf.txt`. As cópias foram comparadas byte a byte com os fontes da revisão e com o binário gerado.
 
-O executável desta revisão foi gerado com Python 3.14.7 e PyInstaller 6.22.3. SHA-256: `50e9b4c6eab52cf5bbc64fcd95b9f9582342a9821579b64311b3c506824bcfe9`.
+O executável desta revisão foi gerado com Python 3.14.7 e PyInstaller 6.22.3. SHA-256: `b9b441033054cb4410f69d8383eaedd8cc0010fb1fb9e0659b3905069a520a01`.
 
-A suíte passou nos 73 testes. A Figura 2.17 verifica as reposições de C e D e o caso multicore verifica a reposição conjunta. No executável, uma entrada em que o SS consome uma unidade no primeiro tick e duas no seguinte confirma que duas CPUs retomam o serviço juntas na reposição. O arquivo do professor exportou o Gantt até o tick 136. A janela mantém os rótulos das CPUs na coluna fixa durante a rolagem.
+A suíte passou nos 73 testes. A Figura 2.17 verifica as reposições de C e D e o caso multicore verifica a reposição conjunta. A GUI e a CLI usam o modo unificado. O executável exportou os três cenários de referência e recusou a antiga opção de modo nos dois pontos de entrada. O arquivo do professor exportou o Gantt até o tick 136. A janela mantém os rótulos das CPUs na coluna fixa durante a rolagem.
 
 As verificações foram feitas no Windows local. Neste ambiente o CustomTkinter usou o desenho alternativo dos controles e emitiu um aviso sobre a fonte de formas. As interpretações para multicore e as limitações das intervenções nas tarefas estão em `DECISOES.md`.
 

@@ -69,13 +69,11 @@ class TestAberturaB(unittest.TestCase):
             self.assertEqual(sum(x == fim and base <= y < base + 10
                                  for *_, x, y in marcadores), 1)
 
-    def test_exemplo_edf_preservado_em_b_e_a(self):
-        for opcoes, esperado in (((), True), (('--projeto-a',), False)):
-            with self.subTest(opcoes=opcoes):
-                self.assertEqual(self.exportar(PASTA / 'exemplo_edf.txt', *opcoes)[0], 0)
-                textos = [t.text for t in ElementTree.parse(self.svg).iter(SVG + 'text')]
-                self.assertIn('Gantt · EDF · 0 a 94 ticks', textos)
-                self.assertEqual('Aperiódica 5' in textos, esperado)
+    def test_exemplo_edf_exporta_aperiodica(self):
+        self.assertEqual(self.exportar(PASTA / 'exemplo_edf.txt')[0], 0)
+        textos = [t.text for t in ElementTree.parse(self.svg).iter(SVG + 'text')]
+        self.assertIn('Gantt · EDF · 0 a 94 ticks', textos)
+        self.assertIn('Aperiódica 5', textos)
 
     def test_recusa_identifica_linha_e_nunca_sobrescreve_svg(self):
         entrada = self.pasta / 'inválida.txt'
@@ -281,7 +279,6 @@ class TestJanelaB(unittest.TestCase):
         self.janela.nova()
         sim = self.janela.simulacao
         assert sim is not None
-        self.assertTrue(sim.projeto_b)
         for tipo in ('BS', 'PS', 'DS', 'SS', 'Periódica', 'Aperiódica', 'Esporádica'):
             with self.subTest(tipo=tipo):
                 dialogo = DialogoTarefa(self.janela)

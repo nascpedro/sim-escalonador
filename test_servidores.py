@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 from engine import Simulacao
 from models import EstadoTarefa
-from parser import carregar_configuracao_b
+from parser import carregar_configuracao
 from test_motor import eventos, execucoes, simular, tarefa
 
 
@@ -203,10 +203,10 @@ class TestIntegracaoServidores(unittest.TestCase):
                  'dS01;333333;0;1;8;8\nsS01;444444;0;1;7;7\n'
                  'a;555555;0;1;0;0\nb;666666;0;1;-9;1;0,9\n')
         with patch('parser.open', return_value=StringIO(texto), create=True):
-            estado, algoritmo, avisos = carregar_configuracao_b('entrada.txt')
+            estado, algoritmo, avisos = carregar_configuracao('entrada.txt')
         self.assertEqual(avisos, [])
         self.assertEqual([t.id for t in estado.tarefas[:4]], ['bs01', 'ps01', 'ds01', 'ss01'])
-        sim = Simulacao(estado, algoritmo, projeto_b=True)
+        sim = Simulacao(estado, algoritmo)
         final = sim.executar_completa()
         self.assertEqual((final.tick, final.conclusoes), (10, {'a': 1, 'b': 2}))
         self.assertEqual([(e['tick'], e['id_tarefa'], e['id_servidor'])
@@ -220,4 +220,4 @@ class TestIntegracaoServidores(unittest.TestCase):
                 texto = f'EDF;0;1\n\nSS01;111111;0;1;{periodo};3\n'
                 with patch('parser.open', return_value=StringIO(texto), create=True):
                     with self.assertRaisesRegex(ValueError, 'Linha 3:.*ss01.*período positivo'):
-                        carregar_configuracao_b('entrada.txt')
+                        carregar_configuracao('entrada.txt')

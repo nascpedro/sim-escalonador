@@ -104,13 +104,12 @@ def preparar_gantt(simulacao):
     eventos = [e for s in estados for e in s.eventos
                if e['tipo'] in EVENTOS and 0 <= e['tick'] <= fim]
     tipos = {}
-    if simulacao.projeto_b:
-        for estado in estados:
-            for tarefa in estado.tarefas:
-                if tipo_servidor(tarefa.id):
-                    tipos[tarefa.id] = 'Servidor'
-                elif tarefa.periodo <= 0:
-                    tipos[tarefa.id] = 'Esporádica' if tarefa.periodo < 0 else 'Aperiódica'
+    for estado in estados:
+        for tarefa in estado.tarefas:
+            if tipo_servidor(tarefa.id):
+                tipos[tarefa.id] = 'Servidor'
+            elif tarefa.periodo <= 0:
+                tipos[tarefa.id] = 'Esporádica' if tarefa.periodo < 0 else 'Aperiódica'
     grupos = coletar_intervalos(estados, eventos, fim, tipos)
     return fim, ids, cpus, eventos, grupos, tipos
 

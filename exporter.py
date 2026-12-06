@@ -4,22 +4,19 @@ import sys
 from admissao import ErroAdmissao
 from engine import Simulacao
 from gantt import exportar_svg
-from parser import carregar_configuracao, carregar_configuracao_b
+from parser import carregar_configuracao
 
 
 def mensagem_recusa(erro, sugestao):
     return f'{erro}\n\nSugestão: {sugestao}'
 
 
-def abrir_simulacao(caminho, *, projeto_b=True):
+def abrir_simulacao(caminho):
     """Monta uma candidata; só retorna depois que a leitura e a admissão passarem."""
     linhas = {}
     try:
-        if projeto_b:
-            estado, algoritmo, avisos = carregar_configuracao_b(caminho, linhas=linhas)
-        else:
-            estado, algoritmo, avisos = carregar_configuracao(caminho)
-        return Simulacao(estado, algoritmo, projeto_b=projeto_b), avisos
+        estado, algoritmo, avisos = carregar_configuracao(caminho, linhas=linhas)
+        return Simulacao(estado, algoritmo), avisos
     except ErroAdmissao as erro:
         linha = linhas[erro.id_tarefa]
         if erro.id_tarefa is None:
@@ -52,12 +49,11 @@ def main(argv=None):
             if stream is not None:
                 stream.reconfigure(encoding='utf-8')
     argumentos = argparse.ArgumentParser(description='Exporta o Gantt SVG completo do Projeto B.')
-    argumentos.add_argument('--projeto-a', action='store_true', help='usa as regras históricas do Projeto A')
     argumentos.add_argument('configuracao', help='Arquivo de configuração UTF-8')
     argumentos.add_argument('saida', help='Caminho do arquivo SVG de destino')
     args = argumentos.parse_args(argv)
     try:
-        simulacao, avisos = abrir_simulacao(args.configuracao, projeto_b=not args.projeto_a)
+        simulacao, avisos = abrir_simulacao(args.configuracao)
         for aviso in avisos:
             _emitir(f'Aviso: {aviso}', sys.stderr)
         simulacao.executar_completa()

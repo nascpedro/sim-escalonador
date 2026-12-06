@@ -2,11 +2,10 @@
 from pathlib import Path
 import random
 import unittest
-from unittest.mock import patch
 
 from engine import Simulacao
 from models import Cpu, EstadoSimulacao, EstadoTarefa, TCB
-from parser import carregar_configuracao, carregar_configuracao_b
+from parser import carregar_configuracao
 
 
 PASTA = Path(__file__).resolve().parent
@@ -20,7 +19,7 @@ def tarefa(id_, ingresso, duracao, periodo, prazo, offsets=()):
 
 def simular(*tarefas, algoritmo='EDF', cpus=1):
     estado = EstadoSimulacao(0, list(tarefas), [Cpu(i) for i in range(cpus)], 0)
-    return Simulacao(estado, algoritmo, projeto_b=True)
+    return Simulacao(estado, algoritmo)
 
 
 def eventos(sim, tipo):
@@ -35,34 +34,20 @@ def execucoes(sim):
 
 
 class TestParidadePeriodica(unittest.TestCase):
-    def test_opt_in_b_preserva_historico_periodico_do_a(self):
-        casos = ('configuracao.txt', 'edf-prazos.txt', 'rm-perda-prazo.txt', 'sobreposicao.txt')
-        estado_aleatorio = random.getstate()
-        self.addCleanup(random.setstate, estado_aleatorio)
-        for nome in casos:
+    def test_despacho_periodico_rm_e_edf(self):
+        casos = (
+            ('configuracao.txt', 185, [[2, 3], [2, 3], [1, 2], [1, 2], [3], [3], [3], []]),
+            ('edf-prazos.txt', 475, [[1]] * 8),
+        )
+        self.addCleanup(random.setstate, random.getstate())
+        for nome, fim, primeiros_ticks in casos:
             with self.subTest(arquivo=nome):
-                caminho = PASTA / nome
-                estado_a, algoritmo_a, _ = carregar_configuracao(caminho)
-                estado, algoritmo, _ = carregar_configuracao_b(caminho)
-                sim_a = Simulacao(estado_a, algoritmo_a)
-                recusas = {'rm-perda-prazo.txt': 'RM.*teto', 'sobreposicao.txt': 'duração.*período'}
-                if nome in recusas:
-                    with self.assertRaisesRegex(ValueError, recusas[nome]):
-                        Simulacao(estado, algoritmo, projeto_b=True)
-                    # Compare o despacho mesmo nas cargas do A que o B não admite.
-                    with patch('engine.validar_admissao'):
-                        sim = Simulacao(estado, algoritmo, projeto_b=True)
-                else:
-                    sim = Simulacao(estado, algoritmo, projeto_b=True)
                 random.seed(42)
-                final_a = sim_a.executar_completa()
-                random.seed(42)
-                final = sim.executar_completa()
-                self.assertEqual(final.tick, final_a.tick)
-                if nome == 'configuracao.txt':
-                    self.assertEqual(final.tick, 185)
-                self.assertEqual([s.eventos for s in sim.historico],
-                                 [s.eventos for s in sim_a.historico])
+                estado, algoritmo, _ = carregar_configuracao(PASTA / nome)
+                sim = Simulacao(estado, algoritmo)
+                self.assertEqual(sim.executar_completa().tick, fim)
+                self.assertEqual([[e['id_tarefa'] for e in s.eventos if e['tipo'] == 'execucao']
+                                  for s in sim.historico[1:9]], primeiros_ticks)
 
 
 class TestExecucaoDireta(unittest.TestCase):
@@ -114,12 +99,10 @@ class TestExecucaoDireta(unittest.TestCase):
                                          (3, 'z', None, 0), (5, 'a', None, 0)])
         self.assertEqual([(e['id_tarefa'], e['tick']) for e in eventos(sim, 'perda_prazo')], [('a', 1)])
 
-    def test_exemplo_edf_usa_opt_in_e_termina_sem_repetir_aperiodica(self):
-        estado, algoritmo, avisos = carregar_configuracao_b(PASTA / 'exemplo_edf.txt')
+    def test_exemplo_edf_termina_sem_repetir_aperiodica(self):
+        estado, algoritmo, avisos = carregar_configuracao(PASTA / 'exemplo_edf.txt')
         self.assertEqual(avisos, [])
-        with self.assertRaisesRegex(ValueError, 'projeto_b=True'):
-            Simulacao(estado, algoritmo)
-        sim = Simulacao(estado, algoritmo, projeto_b=True)
+        sim = Simulacao(estado, algoritmo)
         final = sim.executar_completa()
         self.assertEqual(final.tick, 94)
         self.assertEqual(final.conclusoes, {5: 1})
@@ -133,10 +116,9 @@ class TestExecucaoDireta(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'quantidade de CPUs'):
             simular(tarefa('futura', 5, 1, 0, 0), cpus=0)
         estado = EstadoSimulacao(0, [tarefa('futura', 5, 1, 2, 2)], [], 0)
-        sim = Simulacao(estado, 'EDF')
-        with self.assertRaisesRegex(RuntimeError, 'nenhuma CPU'):
-            sim.executar_completa()
-        self.assertEqual(sim.estado_atual.tick, 0)
+        with self.assertRaisesRegex(ValueError, 'quantidade de CPUs'):
+            Simulacao(estado, 'EDF')
+        self.assertEqual(estado.tick, 0)
 
     def test_empate_edf_misto_sorteia_e_replay_preserva_resultado(self):
         self.addCleanup(random.setstate, random.getstate())
@@ -183,9 +165,9 @@ class TestExecucaoDireta(unittest.TestCase):
                                                        if e['tipo'] == 'execucao'])
         self.assertEqual([e['id_tarefa'] for e in eventos(sim, 'execucao')], ['z', 'a'])
 
-    def test_identificador_reservado_no_b_continua_periodico_no_a(self):
+    def test_servidor_sem_pedidos_termina_imediatamente(self):
         estado = EstadoSimulacao(0, [tarefa('bs01', 0, 1, 2, 2)], [Cpu(0)], 0)
-        self.assertEqual(Simulacao(estado, 'EDF').executar_completa().tick, 19)
+        self.assertEqual(Simulacao(estado, 'EDF').executar_completa().tick, 0)
 
     def test_empate_edf_misto_mantem_quem_ja_executava(self):
         for inicial, nova in (('aperiodica', 'periodica'), ('periodica', 'aperiodica')):

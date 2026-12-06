@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import patch
 
 from engine import Simulacao
-from parser import carregar_configuracao, carregar_configuracao_b
+from parser import carregar_configuracao
 from test_motor import eventos, simular, tarefa
 
 
@@ -28,21 +28,22 @@ class TestCargaInicial(unittest.TestCase):
         for cpus in (1, 2):
             with self.subTest(cpus=cpus), patch('parser.open', create=True,
                     return_value=StringIO(CENARIO_PROFESSOR.format(cpus))):
-                estado, algoritmo, avisos = carregar_configuracao_b('entrada.txt')
+                estado, algoritmo, avisos = carregar_configuracao('entrada.txt')
                 self.assertEqual(avisos, [])
                 if cpus == 1:
                     with self.assertRaisesRegex(ValueError, r'EDF.*11513/11305.*teto.*1 CPU'):
-                        Simulacao(estado, algoritmo, projeto_b=True)
+                        Simulacao(estado, algoritmo)
                     self.assertIsNone(estado.algoritmo)
                 else:
-                    sim = Simulacao(estado, algoritmo, projeto_b=True)
+                    sim = Simulacao(estado, algoritmo)
                     self.assertEqual([t.instancias_concluidas for t in sim.executar_completa().tarefas], [10] * 5)
                     self.assertTrue(sim.concluida)
 
     def test_regra_continua_exclusiva_do_b(self):
         with patch('parser.open', create=True, return_value=StringIO(CENARIO_PROFESSOR.format(1))):
             estado, algoritmo, _ = carregar_configuracao('entrada.txt')
-        self.assertIs(Simulacao(estado, algoritmo).estado_atual, estado)
+        with self.assertRaisesRegex(ValueError, 'EDF.*teto'):
+            Simulacao(estado, algoritmo)
 
     def test_rm_conta_fluxos_com_reserva_e_edf_aceita_igualdade(self):
         tarefas = (tarefa('p', 0, 3, 5, 5), tarefa('ps1', 0, 2, 5, 5),
@@ -68,16 +69,16 @@ class TestCargaInicial(unittest.TestCase):
             for cpus in (1, 2):
                 with self.subTest(algoritmo=algoritmo, cpus=cpus), patch('parser.open', create=True,
                         return_value=StringIO(f'{algoritmo};0;{cpus}\n' + registros)):
-                    estado, _, avisos = carregar_configuracao_b('entrada.txt')
+                    estado, _, avisos = carregar_configuracao('entrada.txt')
                     self.assertEqual(avisos, [])
                     if cpus == 1:
                         antes = pickle.dumps(estado)
                         mensagem = rf'Admissão {algoritmo}: utilização .*excede o teto.*1 CPU'
                         with self.assertRaisesRegex(ValueError, mensagem):
-                            Simulacao(estado, algoritmo, projeto_b=True)
+                            Simulacao(estado, algoritmo)
                         self.assertEqual(pickle.dumps(estado), antes)
                     else:
-                        self.assertIs(Simulacao(estado, algoritmo, projeto_b=True).estado_atual, estado)
+                        self.assertIs(Simulacao(estado, algoritmo).estado_atual, estado)
 
     def test_rm_distingue_fracoes_adjacentes_ao_teto_irracional(self):
         periodo = 10**49
@@ -173,11 +174,7 @@ class TestIntervencaoTransacional(unittest.TestCase):
                 texto = f'EDF;0;1\np;123456;0;1;9;9;\n\n{id_};111111;1;1;5;5;0,5\n'
                 with patch('parser.open', create=True, return_value=StringIO(texto)):
                     with self.assertRaisesRegex(ValueError, r'Linha 4: .*esporádica.*lista.*vazia'):
-                        carregar_configuracao_b('entrada.txt')
-                with patch('parser.open', create=True, return_value=StringIO(texto)):
-                    estado, _, avisos = carregar_configuracao('entrada.txt')
-                    self.assertEqual(avisos, [])
-                    self.assertEqual(estado.tarefas[-1].instantes_relativos, [])
+                        carregar_configuracao('entrada.txt')
         sim.avancar(3)
         self.assertIs(sim.estado_atual, futuro)
 

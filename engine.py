@@ -10,7 +10,6 @@ from admissao import validar_admissao
 from models import Cpu, EstadoSimulacao, EstadoTarefa, Ocorrencia, TCB, normalizar_id
 import motor
 import padroes
-from scheduler import escalonar
 from validacao import normalizar_cor, validar_algoritmo, validar_inteiro
 
 ESTADOS_ATIVOS = (EstadoTarefa.PRONTA, EstadoTarefa.EXECUTANDO, EstadoTarefa.SUSPENSA)
@@ -19,12 +18,8 @@ ESTADOS_ATIVOS = (EstadoTarefa.PRONTA, EstadoTarefa.EXECUTANDO, EstadoTarefa.SUS
 class Simulacao:
     # Navegação e histórico
 
-    def __init__(self, estado_inicial: EstadoSimulacao, algoritmo: str, *, projeto_b=False):
-        if projeto_b:
-            validar_admissao(estado_inicial, algoritmo)
-        elif any(t.periodo <= 0 for t in estado_inicial.tarefas):
-            raise ValueError('Tarefas não periódicas exigem projeto_b=True no motor.')
-        self.projeto_b = projeto_b
+    def __init__(self, estado_inicial: EstadoSimulacao, algoritmo: str):
+        validar_admissao(estado_inicial, algoritmo)
         estado_inicial.algoritmo = algoritmo.upper()
         # O histórico guarda cada estado da simulação
         self.historico = [estado_inicial]
@@ -44,7 +39,7 @@ class Simulacao:
         estado = self.estado_atual
         periodicas_concluidas = all(t.estado_tarefa == EstadoTarefa.FINALIZADA
                                     for t in self._tarefas_periodicas(estado))
-        return periodicas_concluidas and (not self.projeto_b or not motor.ha_trabalho(estado))
+        return periodicas_concluidas and not motor.ha_trabalho(estado)
 
     def avancar(self, passos: int = 1) -> None:
         for _ in range(passos):
@@ -86,8 +81,7 @@ class Simulacao:
 
     def _substituir_estado_atual(self, estado):
         """Uma intervenção aceita preserva o passado e invalida somente o futuro."""
-        if self.projeto_b:
-            validar_admissao(estado, estado.algoritmo)
+        validar_admissao(estado, estado.algoritmo)
         self.historico[self.instante_atual] = estado
         del self.historico[self.instante_atual + 1:]
 
@@ -111,10 +105,9 @@ class Simulacao:
             novo.cpus.append(Cpu(proximo_id))
             proximo_id += 1
         ids = {c.id_cpu for c in novo.cpus}
-        if self.projeto_b:
-            for atendimento in novo.atendimentos.values():
-                if atendimento.id_cpu not in ids:
-                    atendimento.id_cpu = None
+        for atendimento in novo.atendimentos.values():
+            if atendimento.id_cpu not in ids:
+                atendimento.id_cpu = None
         for tarefa in novo.tarefas:
             if novo.quantum != anterior.quantum:
                 tarefa.tempo_exec_quantum = 0
@@ -141,18 +134,12 @@ class Simulacao:
                 e.get('id_tarefa') == id_tarefa for s in estados for e in s.eventos):
             raise ValueError('ID já utilizado neste histórico; escolha outro.')
         validar_inteiro(ingresso, 'ingresso', estados[-1].tick)
-        if not self.projeto_b:
-            for nome, valor in (('duracao', duracao), ('periodo', periodo), ('prazo', prazo)):
-                validar_inteiro(valor, nome, 1)
-            if instantes_relativos:
-                raise ValueError('Lista de ativações exige projeto_b=True no motor.')
         cor = normalizar_cor(cor)
         if any(t.cor.lstrip('#').upper() == cor[1:] for t in estados[-1].tarefas):
             raise ValueError('cor já utilizada por outra tarefa.')
         novo = copy.deepcopy(estados[-1])
         # TCB soma ingresso e prazo ao nascer; a admissão valida o mínimo por tipo.
-        if self.projeto_b:
-            validar_inteiro(prazo, 'prazo', 0)
+        validar_inteiro(prazo, 'prazo', 0)
         tarefa = TCB(id_tarefa, cor, ingresso, duracao, periodo, prazo)
         try:
             tarefa.instantes_relativos = list(instantes_relativos)
@@ -196,7 +183,7 @@ class Simulacao:
         self._aplicar_edicao_tarefa(indice, nova, cpu)
 
     def _validar_intervencao(self, tarefa):
-        if self.projeto_b and not motor.eh_periodica(tarefa):
+        if not motor.eh_periodica(tarefa):
             raise ValueError('Editar ou remover servidores ou tarefas não periódicas não é suportado.')
 
     def _indice_tarefa(self, id_tarefa):
@@ -298,13 +285,11 @@ class Simulacao:
         estado = copy.deepcopy(estado_ant)
         estado.eventos = []
         self._ativar_tarefas(estado)
-        if self.projeto_b:
-            motor.ativar(estado)
+        motor.ativar(estado)
         self._despachar(estado)
         self._executar_tarefas(estado)
-        if self.projeto_b:
-            motor.executar(estado)
-            motor.verificar_prazos(estado)
+        motor.executar(estado)
+        motor.verificar_prazos(estado)
         self._verificar_prazos(estado)
         estado.tick += 1
         return estado
@@ -314,9 +299,7 @@ class Simulacao:
         return t >= tarefa.ingresso and (t - tarefa.ingresso) % tarefa.periodo == 0
 
     def _tarefas_periodicas(self, estado):
-        if self.projeto_b:
-            return [t for t in estado.tarefas if motor.eh_periodica(t)]
-        return estado.tarefas
+        return [t for t in estado.tarefas if motor.eh_periodica(t)]
 
     def _total_ocorrencias_admitidas(self, tarefa):
         """Soma concluídas, enfileiradas e a ocorrência atualmente ativa."""
@@ -348,18 +331,14 @@ class Simulacao:
                       if t.estado_tarefa in (EstadoTarefa.PRONTA, EstadoTarefa.EXECUTANDO)]
         sorteios = []
         # Consultar a política antes de apagar quem estava executando (desempate).
-        if self.projeto_b:
-            ordenadas = motor.despachar(estado, candidatas, sorteios)
-        else:
-            ordenadas = escalonar(candidatas, estado.algoritmo, sorteios)
+        ordenadas = motor.despachar(estado, candidatas, sorteios)
         ids_selecionadas = [t.id for t in ordenadas[:len(estado.cpus)]]
         self._registrar_preempcoes(estado, candidatas, ids_selecionadas)
-        if self.projeto_b:
-            for cpu in estado.cpus:
-                requisicao = cpu.id_requisicao_alocada
-                if requisicao is not None:
-                    servidor = estado.atendimentos[requisicao].id_servidor
-                    ids_selecionadas.append(requisicao.id_tarefa if servidor is None else servidor)
+        for cpu in estado.cpus:
+            requisicao = cpu.id_requisicao_alocada
+            if requisicao is not None:
+                servidor = estado.atendimentos[requisicao].id_servidor
+                ids_selecionadas.append(requisicao.id_tarefa if servidor is None else servidor)
         self._registrar_sorteios(estado, sorteios, ids_selecionadas)
         self._alocar_cpus(estado, ordenadas)
 

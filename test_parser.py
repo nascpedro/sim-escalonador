@@ -12,11 +12,11 @@ PASTA = Path(__file__).resolve().parent
 
 
 class TestConfigTexto(unittest.TestCase):
-    def carregar(self, texto, carregador='carregar_configuracao_b'):
+    def carregar(self, texto):
         with tempfile.TemporaryDirectory(dir=PASTA) as pasta:
             caminho = Path(pasta) / 'entrada.txt'
             caminho.write_text(texto, encoding='utf-8')
-            return getattr(parser, carregador)(caminho)
+            return parser.carregar_configuracao(caminho)
 
     def test_b_com_e_sem_terminador(self):
         for terminador in ('', ';'):
@@ -68,16 +68,12 @@ class TestConfigTexto(unittest.TestCase):
                 if not lista:
                     self.assertIn('0', mensagem)
 
-    def test_a_continua_ignorando_lista_e_rejeitando_periodo_negativo(self):
-        estado, _, avisos = self.carregar(
-            'RM;0;1\n1;2DD4BF;0;1;5;5;texto\n2;60A5FA;0;1;0;0;texto\n',
-            'carregar_configuracao',
-        )
-        self.assertEqual([t.id for t in estado.tarefas], [1])
-        self.assertEqual(len(avisos), 1)
-        self.assertIn('aperiódica ignorada', avisos[0])
-        with self.assertRaisesRegex(ValueError, r'Linha 2: periodo.*maior ou igual a 0'):
-            self.carregar('RM;0;1\n1;2DD4BF;0;1;-5;5;0,5\n', 'carregar_configuracao')
+    def test_esporadica_aceita_lista_e_periodica_recusa(self):
+        estado, _, avisos = self.carregar('RM;0;1\n1;2DD4BF;0;1;-5;5;0,5\n')
+        self.assertEqual(estado.tarefas[0].instantes_relativos, [0, 5])
+        self.assertEqual(avisos, [])
+        with self.assertRaisesRegex(ValueError, 'Linha 2: .*lista'):
+            self.carregar('RM;0;1\n1;2DD4BF;0;1;5;5;0,5\n')
 
     def test_tcb_mantem_construtor_de_seis_argumentos(self):
         primeira = TCB(1, '#2DD4BF', 0, 1, 5, 5)
@@ -89,7 +85,7 @@ class TestConfigTexto(unittest.TestCase):
 
 class TestConfiguracoesIncluidas(unittest.TestCase):
     def test_b_exemplo_edf_preserva_aperiodica_sem_executar(self):
-        estado, algoritmo, avisos = parser.carregar_configuracao_b(PASTA / 'exemplo_edf.txt')
+        estado, algoritmo, avisos = parser.carregar_configuracao(PASTA / 'exemplo_edf.txt')
         self.assertEqual((estado.tick, algoritmo, avisos), (0, 'EDF', []))
         self.assertEqual([t.id for t in estado.tarefas], [1, 2, 3, 5])
         aperiodica = estado.tarefas[-1]
@@ -97,26 +93,28 @@ class TestConfiguracoesIncluidas(unittest.TestCase):
         self.assertEqual(aperiodica.instantes_relativos, [])
         self.assertEqual(aperiodica.ocorrencias_pendentes, [])
 
-    def test_regressao_a_cinco_arquivos(self):
+    def test_leitura_e_admissao_dos_cinco_arquivos(self):
         casos = (
             ('configuracao.txt', 'RM', [1, 2, 3], 185),
-            ('exemplo_edf.txt', 'EDF', [1, 2, 3], 94),
+            ('exemplo_edf.txt', 'EDF', [1, 2, 3, 5], 94),
             ('rm-perda-prazo.txt', 'RM', [1, 2], None),
             ('edf-prazos.txt', 'EDF', [1, 2], None),
-            ('sobreposicao.txt', 'RM', [1], 50),
+            ('sobreposicao.txt', 'RM', [1], None),
         )
         for nome, algoritmo, ids, tick in casos:
             with self.subTest(arquivo=nome):
                 estado, lido, avisos = parser.carregar_configuracao(PASTA / nome)
                 self.assertEqual((lido, [t.id for t in estado.tarefas]), (algoritmo, ids))
-                if nome == 'exemplo_edf.txt':
-                    self.assertEqual(avisos, ["Linha 6: tarefa 5 aperiódica ignorada no Projeto A."])
-                else:
-                    self.assertEqual(avisos, [])
+                self.assertEqual(avisos, [])
+                recusas = {'rm-perda-prazo.txt': 'RM.*teto', 'sobreposicao.txt': 'duração.*período'}
+                if nome in recusas:
+                    with self.assertRaisesRegex(ValueError, recusas[nome]):
+                        Simulacao(estado, lido)
+                    continue
                 simulacao = Simulacao(estado, lido)
                 final = simulacao.executar_completa()
                 self.assertTrue(simulacao.concluida)
-                self.assertEqual([t.instancias_concluidas for t in final.tarefas], [10] * len(ids))
+                self.assertTrue(all(t.instancias_concluidas == 10 for t in final.tarefas if t.periodo > 0))
                 if tick is not None:
                     self.assertEqual(final.tick, tick)
 

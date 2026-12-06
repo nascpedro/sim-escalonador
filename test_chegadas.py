@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from chegadas import registrar_chegadas
-from parser import carregar_configuracao_b
+from parser import carregar_configuracao
 
 
 class TestChegadasB(unittest.TestCase):
@@ -13,7 +13,7 @@ class TestChegadasB(unittest.TestCase):
         with TemporaryDirectory(dir=Path(__file__).resolve().parent) as pasta:
             caminho = Path(pasta) / 'entrada.txt'
             caminho.write_text('EDF;0;1\n' + tarefas, encoding='utf-8')
-            estado, _, _ = carregar_configuracao_b(caminho)
+            estado, _, _ = carregar_configuracao(caminho)
         return estado
 
     def observar_fila(self, estado):

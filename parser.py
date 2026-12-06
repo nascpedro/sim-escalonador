@@ -1,4 +1,4 @@
-"""Leitura dos arquivos de configuração dos Projetos A e B, sem interface gráfica."""
+"""Leitura dos arquivos de configuração do simulador, sem interface gráfica."""
 
 from pathlib import Path
 
@@ -9,22 +9,8 @@ from validacao import (LIMITE_INSTANCIAS_ESPORADICAS, normalizar_cor, validar_al
                        validar_inteiro, validar_intervalos_esporadicos)
 
 
-def carregar_configuracao(caminho):
-    """Retorna estado inicial, algoritmo e avisos, sem executar a simulação.
-
-    Etapas: ler linhas → cabeçalho → tarefas → estado inicial.
-    Campos vazios recebem padrões com aviso. Formato e valores explícitos
-    inválidos são erros com linha; aperiódicas válidas são ignoradas com aviso.
-    """
-    return _carregar_configuracao(caminho, projeto_b=False)
-
-
-def carregar_configuracao_b(caminho, *, linhas=None):
-    """Lê os registros B; o motor opt-in decide a admissão da carga inicial."""
-    return _carregar_configuracao(caminho, projeto_b=True, linhas=linhas)
-
-
-def _carregar_configuracao(caminho, *, projeto_b, linhas=None):
+def carregar_configuracao(caminho, *, linhas=None):
+    """Lê a configuração e conserva a linha de origem para o diagnóstico de admissão."""
     registros, quantidade_linhas = _ler_registros(caminho)
     if not registros:
         raise ValueError('Linha 1: cabeçalho ausente.')
@@ -33,7 +19,7 @@ def _carregar_configuracao(caminho, *, projeto_b, linhas=None):
     algoritmo, quantum, quantidade_cpus = _ler_cabecalho(texto, linha, avisos)
     if len(registros) == 1:
         raise ValueError(f'Linha {quantidade_linhas + 1}: esperado pelo menos um registro de tarefa.')
-    tarefas = _ler_tarefas(registros[1:], avisos, projeto_b=projeto_b)
+    tarefas = _ler_tarefas(registros[1:], avisos)
     estado = EstadoSimulacao(0, tarefas, [Cpu(i) for i in range(quantidade_cpus)], quantum)
     if linhas is not None:  # O parser B inclui exatamente um TCB por registro válido.
         linhas.update((t.id, registro[0]) for t, registro in zip(tarefas, registros[1:]))
@@ -82,7 +68,7 @@ def _ler_cabecalho(texto, linha, avisos):
     return algoritmo, quantum, quantidade_cpus
 
 
-def _ler_tarefas(registros, avisos, *, projeto_b):
+def _ler_tarefas(registros, avisos):
     """Reserva sugestões e valida registros antes de decidir quais incluir."""
     tarefas = []
     ids = set()
@@ -97,14 +83,10 @@ def _ler_tarefas(registros, avisos, *, projeto_b):
         _preencher_padroes(campos, ('id', 'cor', 'ingresso', 'duracao', 'periodo', 'prazo'),
                           (sugestao['id_tarefa'], sugestao['cor'], sugestao['ingresso'],
                            sugestao['duracao'], sugestao['periodo'], sugestao['prazo']), linha, avisos)
-        tarefa = _ler_tarefa(campos, linha, ids, projeto_b=projeto_b)
+        tarefa = _ler_tarefa(campos, linha, ids)
         reservados.add(tarefa.id)
         cores_reservadas.add(tarefa.cor.lstrip('#'))
         ids.add(tarefa.id)
-        # Valida o registro antes de ignorá-lo; um período zero não encobre erros.
-        if not projeto_b and tarefa.periodo == 0:
-            avisos.append(f"Linha {linha}: tarefa {tarefa.id!r} aperiódica ignorada no Projeto A.")
-            continue
         if tarefa.cor in cores:
             raise ValueError(f"Linha {linha}: cor repetida {tarefa.cor}; cada tarefa incluída deve ter cor diferente.")
         cores.add(tarefa.cor)
@@ -112,11 +94,10 @@ def _ler_tarefas(registros, avisos, *, projeto_b):
     return tarefas
 
 
-def _ler_tarefa(campos, linha, ids_existentes, *, projeto_b):
+def _ler_tarefa(campos, linha, ids_existentes):
     """Converte um registro em TCB, sem modificar o conjunto de IDs recebido.
 
     O ID é verificado primeiro para preservar a ordem das mensagens de erro.
-    Uma tarefa aperiódica também é validada, mesmo quando ignorada no Projeto A.
     """
     identificador, cor, ingresso, duracao, periodo, prazo, eventos = campos
     identificador = normalizar_id(identificador)
@@ -128,14 +109,13 @@ def _ler_tarefa(campos, linha, ids_existentes, *, projeto_b):
         raise ValueError(f"Linha {linha}: {erro}") from erro
     ingresso = _inteiro(ingresso, "ingresso", 0, linha)
     duracao = _inteiro(duracao, "duracao", 1, linha)
-    periodo = _inteiro(periodo, "periodo", None if projeto_b else 0, linha)
-    if projeto_b and tipo_servidor(identificador) and periodo <= 0:
+    periodo = _inteiro(periodo, "periodo", None, linha)
+    if tipo_servidor(identificador) and periodo <= 0:
         raise ValueError(f"Linha {linha}: servidor {identificador!r} deve ter período positivo.")
-    # Prazo zero é aceito para aperiódicas, inclusive quando ignoradas no Projeto A.
+    # Prazo zero é aceito para aperiódicas.
     prazo = _inteiro(prazo, "prazo", 0 if periodo == 0 else 1, linha)
     tarefa = TCB(identificador, cor, ingresso, duracao, periodo, prazo)
-    if projeto_b:
-        tarefa.instantes_relativos = _ler_instantes_relativos(eventos, periodo, linha)
+    tarefa.instantes_relativos = _ler_instantes_relativos(eventos, periodo, linha)
     return tarefa
 
 

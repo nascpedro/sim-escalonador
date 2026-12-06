@@ -12,11 +12,10 @@ para uma pasta temporária; o console fica disponível para saída da CLI.
 ```powershell
 .\SimuladorSO.exe misto-b.txt
 .\SimuladorSO.exe --exportar misto-b.txt resultado.svg
-.\SimuladorSO.exe --exportar --projeto-a exemplo_edf.txt resultado-a.svg
 ```
 
-GUI e CLI usam B por padrão. Para abrir a GUI com regras do A, use
-`SimuladorSO.exe --projeto-a [arquivo]`. Ao terminar pela GUI, o simulador
+A interface e a CLI usam o mesmo leitor e aplicam a admissão a toda configuração.
+Ao terminar pela GUI, o simulador
 salva um SVG ao lado da entrada sem sobrescrever; em simulação nova, pede destino.
 A CLI retorna 1 se recusar a entrada e não toca no SVG nesse caso.
 
@@ -49,18 +48,18 @@ das dependências, use:
 python3 -B gerar_executavel.py --saida "$scratch/simulador-b-build"
 ```
 
-O script usa um venv na pasta `--saida`; o clone e o executável A não são destinos.
+O script gera o executável na pasta indicada por `--saida` usando um venv nessa pasta.
 
 ## Entrada e controles
 
 | Arquivo do clone | Demonstração |
 |---|---|
 | `misto-b.txt` | RM, duas CPUs: periódica, SS, aperiódica sem prazo e esporádica com duas ativações. |
-| `exemplo_edf.txt` | EDF, duas CPUs: aperiódica 5 executa diretamente no B; no A é ignorada. Ambos terminam no tick 94. |
+| `exemplo_edf.txt` | EDF, duas CPUs: a aperiódica 5 executa diretamente. A simulação termina no tick 94. |
 | `configuracao.txt` | RM, duas CPUs, três periódicas; termina no tick 185. |
 | `edf-prazos.txt` | Conjunto da figura 2.6 com EDF. |
-| `rm-perda-prazo.txt` | Figura 2.6 em RM; use `--projeto-a` para a escala histórica com atraso. No B, excede o teto. |
-| `sobreposicao.txt` | Duração 5 e período 3; use `--projeto-a` para sobreposição e término no tick 50. No B, a admissão recusa `C > P`. |
+| `rm-perda-prazo.txt` | A carga da figura 2.6 excede o teto de admissão do RM. |
+| `sobreposicao.txt` | A admissão recusa a tarefa de duração 5 e período 3 por ter `C > P`. |
 
 UTF-8: `algoritmo;quantum;quantidade_cpus`, seguido de uma tarefa por linha:
 `id;cor;ingresso;duracao;periodo;prazo;lista_eventos`. Linhas vazias são ignoradas;

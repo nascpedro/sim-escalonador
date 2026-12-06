@@ -103,11 +103,10 @@ class DialogoTarefa(tk.Toplevel):
             self.campos[campo] = entrada
         self.estado = ctk.CTkOptionMenu(self, values=[e.name for e in EstadoTarefa])
         self.estado.set(tarefa.estado_tarefa.name)
-        incluir = self.nova and janela.projeto_b
-        if not incluir:
+        if not self.nova:
             ctk.CTkLabel(self, text='Estado').grid(row=6, column=0, padx=16, sticky='w')
             self.estado.grid(row=6, column=1, padx=16, pady=6)
-        linha_acoes = 10 if incluir else 9
+        linha_acoes = 10 if self.nova else 9
         self.erro = ctk.CTkLabel(self, text='Uma edição aceita descarta o futuro.\nAGUARDANDO abandona a ocorrência e sua fila.',
                                  wraplength=370, justify='left')
         self.erro.grid(row=7, column=0, columnspan=2, padx=16, pady=12)
@@ -118,8 +117,7 @@ class DialogoTarefa(tk.Toplevel):
         if self.nova:
             self.estado.configure(state='disabled')
             self.erro.configure(text='Sugestões editáveis. A chegada deve ser no tick atual ou posterior.')
-            if janela.projeto_b:
-                self._montar_campos()
+            self._montar_campos()
         ctk.CTkButton(self, text='Sugerir padrões', command=self.sugerir).grid(
             row=linha_acoes-1, column=0, columnspan=2, padx=16, pady=10)
         self.grab_set()
@@ -234,10 +232,9 @@ class DialogoTarefa(tk.Toplevel):
 
 
 class JanelaSimulador(ctk.CTk):
-    def __init__(self, *, projeto_b=True):
+    def __init__(self):
         super().__init__()
-        self.projeto_b = projeto_b
-        self.projeto = 'Projeto B' if projeto_b else 'Projeto A'
+        self.projeto = 'Projeto B'
         self.title(f'Simulador de escalonamento · {self.projeto}')
         self.geometry('1200x800')
         self.minsize(980, 650)
@@ -337,8 +334,7 @@ class JanelaSimulador(ctk.CTk):
 
     def nova(self):
         self.simulacao = Simulacao(EstadoSimulacao(0, [],
-            [Cpu(i) for i in range(padroes.QUANTIDADE_CPUS)], padroes.QUANTUM), padroes.ALGORITMO,
-            projeto_b=self.projeto_b)
+            [Cpu(i) for i in range(padroes.QUANTIDADE_CPUS)], padroes.QUANTUM), padroes.ALGORITMO)
         self.caminho = None
         self.estado_exportado = None
         self.escala = padroes.ESCALA_GANTT
@@ -373,7 +369,7 @@ class JanelaSimulador(ctk.CTk):
 
     def carregar_arquivo(self, caminho):
         try:
-            simulacao, avisos = abrir_simulacao(caminho, projeto_b=self.projeto_b)
+            simulacao, avisos = abrir_simulacao(caminho)
         except ValueError as erro:
             messagebox.showwarning('Arquivo não aceito', str(erro), parent=self)
             return False
@@ -457,7 +453,7 @@ class JanelaSimulador(ctk.CTk):
 
     def editar(self):
         tarefa = self.tarefa_selecionada()
-        if tarefa is not None and (not self.projeto_b or eh_periodica(tarefa)):
+        if tarefa is not None and eh_periodica(tarefa):
             DialogoTarefa(self, tarefa)
 
     def selecionar_tarefa(self):
@@ -468,7 +464,7 @@ class JanelaSimulador(ctk.CTk):
         tarefa = self.tarefa_selecionada()
         texto = 'Abra um arquivo para inspecionar as tarefas.'
         if tarefa is not None and self.simulacao is not None:
-            if self.projeto_b and not eh_periodica(tarefa):
+            if not eh_periodica(tarefa):
                 texto = ('Editar e Remover só estão disponíveis para tarefas periódicas.\n'
                          'Servidores e pedidos não periódicos podem ser incluídos e inspecionados.\n\n'
                          + _formatar_detalhes(tarefa, self.simulacao.estado_atual))
@@ -515,7 +511,7 @@ class JanelaSimulador(ctk.CTk):
             controle.configure(state='normal' if livre and carregada else 'disabled')
         self.seletor.configure(state='normal' if livre and self.ids_tarefas else 'disabled')
         tarefa = self.tarefa_selecionada()
-        editavel = tarefa is not None and (not self.projeto_b or eh_periodica(tarefa))
+        editavel = tarefa is not None and eh_periodica(tarefa)
         for botao in (self.botao_editar, self.botao_remover):
             botao.configure(state='normal' if livre and editavel else 'disabled')
 
@@ -612,11 +608,10 @@ def main():
     if len(sys.argv) > 1 and sys.argv[1] == '--exportar':
         return exportar_cli(sys.argv[2:])
     argumentos = argparse.ArgumentParser(description='Abre o simulador (use --exportar para a CLI de SVG).')
-    argumentos.add_argument('--projeto-a', action='store_true', help='usa as regras históricas do Projeto A')
     argumentos.add_argument('configuracao', nargs='?', help='arquivo de configuração UTF-8')
     args = argumentos.parse_args()
     ctk.set_appearance_mode('light')
-    janela = JanelaSimulador(projeto_b=not args.projeto_a)
+    janela = JanelaSimulador()
     if args.configuracao:
         janela.carregar_arquivo(args.configuracao)
     janela.mainloop()
